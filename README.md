@@ -28,6 +28,16 @@ PokéBonk 电脑版的挂机刷局辅助：自动走位、收集、抓宝可梦�
 
 ---
 
+## 网页版玩家（Tampermonkey / 油猴）
+
+不玩桌面客户端、只在浏览器里玩 pokebonk.com？装 [Tampermonkey](https://www.tampermonkey.net/) 扩展后一键安装油猴版：
+
+**[点这里安装 pokebonk-afk 2.6.4](https://raw.githubusercontent.com/Hrh97/pokebonk-bot/main/web-userscript/pokebonk-afk.user.js)**（Tampermonkey 会自动弹出安装页）
+
+油猴版功能：阻止切屏暂停、后台持续运行、自动 WASD 绕圈打怪、弹窗自动处理、封印挑战自动选；**F8 启停、F9 显隐面板**。v2.6.4 起 F8 停止后会自动恢复游戏音乐（修复后台停止后音频管线被 Chromium 挂起导致音乐不回的问题）。以后升级：Tampermonkey 会自动检测 raw 链接的新版本提示更新，或手动点上面的链接重装。
+
+---
+
 ## 一、下载
 
 1. 打开右边的 **Releases**，下载最新的 **`bot.zip`**
