@@ -32,9 +32,13 @@ PokéBonk 电脑版的挂机刷局辅助：自动走位、收集、抓宝可梦�
 
 不玩桌面客户端、只在浏览器里玩 pokebonk.com？装 [Tampermonkey](https://www.tampermonkey.net/) 扩展后一键安装油猴版：
 
-**[点这里安装 pokebonk-afk 2.6.4](https://raw.githubusercontent.com/Hrh97/pokebonk-bot/main/web-userscript/pokebonk-afk.user.js)**（Tampermonkey 会自动弹出安装页）
+**[点这里安装 pokebonk-afk 2.7.0](https://raw.githubusercontent.com/Hrh97/pokebonk-bot/main/web-userscript/pokebonk-afk.user.js)**（Tampermonkey 会自动弹出安装页）
 
-油猴版功能：阻止切屏暂停、后台持续运行、自动 WASD 绕圈打怪、弹窗自动处理、封印挑战自动选；**F8 启停、F9 显隐面板**。v2.6.4 起 F8 停止后会自动恢复游戏音乐（修复后台停止后音频管线被 Chromium 挂起导致音乐不回的问题）。以后升级：Tampermonkey 会自动检测 raw 链接的新版本提示更新，或手动点上面的链接重装。
+油猴版功能：阻止切屏暂停、后台持续运行、自动 WASD 绕圈打怪、弹窗自动处理、封印挑战自动选；**F8 启停、F9 显隐面板**。v2.6.4 起 F8 停止后会自动恢复游戏音乐（修复后台停止后音频管线被 Chromium 挂起导致音乐不回的问题）。
+
+**v2.7.0 全整合版（2026-12-07）**：新增**主菜单自动开局**——断线重连/刷新后停在选人界面或主菜单时，自动按 开始游戏→经典模式→选初始宝可梦→出发 进局，不再需要手动点（面板「弹窗与自动化 → 主菜单自动开局」可关）。这一版把桌面注入线（bot.js + launcher）的日常能力整合进单一油猴脚本，装这一个就够，不用再跑 ego/CDP/driver。深度决策（精确稀有度数值、逐帧危险度）仍以桌面注入线为准，但日常刷局/委托/星尘油猴版已全覆盖。
+
+以后升级：Tampermonkey 会自动检测 raw 链接的新版本提示更新，或手动点上面的链接重装。
 
 ---
 
