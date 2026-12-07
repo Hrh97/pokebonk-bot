@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         PokéBonk 后台挂机助手 (AFK Auto-Player)
 // @namespace    pokebonk-afk
-// @version 2.7.8
-// @description  阻止切屏自动暂停、后台持续运行，自动 WASD 绕圈打怪 + 主菜单自动开局 + 弹窗自动处理 + 攒3香按X开融合缝；选卡按 计划>收藏>品质，遗物恒选品质最高；v2.7.6 深度决策 + v2.7.7拾取/捕捉/金币门槛 + v2.7.8捕捉修正；F8 启停，F9 面板显隐。仅在 pokebonk.com 生效。
+// @version 2.7.9
+// @description  阻止切屏自动暂停、后台持续运行，自动 WASD 绕圈打怪 + 主菜单自动开局 + 弹窗自动处理 + 攒3香按X开融合缝；选卡按 计划>收藏>品质，遗物恒选品质最高；v2.7.6 深度决策 + v2.7.7拾取/捕捉/金币门槛 + v2.7.8捕捉修正 + v2.7.9自动选最高解锁难度；F8 启停，F9 面板显隐。仅在 pokebonk.com 生效。
 // @author       ZCode
 // @match        https://pokebonk.com/*
 // @match        https://*.pokebonk.com/*
@@ -22,7 +22,7 @@
  * ============================================================ */
 function PB_AFK_CORE() {
   'use strict';
-  var PB_AFK_VERSION = "2.7.8"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
+  var PB_AFK_VERSION = "2.7.9"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
   if (window.__pbg_run) return;
   window.__pbg_run = true;
 
@@ -63,6 +63,7 @@ function PB_AFK_CORE() {
     hunt: true,                                 // v2.7.6：主动狩猎——存档里闪光/精英/宝藏怪优先追
     bossAt3: true,                              // v2.7.6：区域剩3分钟时优先追守护者(召唤者)点位
     maxRuns: 0,                                 // v2.7.6：刷满N局自动停（0=不限）
+    autoDifficulty: true,                       // v2.7.9：自动开局选最高解锁难度（困难/噩梦）
     smartPick: true,                            // v2.7.7：精准拾取——读存档pickups.kind按价值排序追（屏幕外也能追）
     smartCatch: true,                           // v2.7.7：智能捕捉——用存档capRate筛选，只追抓得到的怪
     catchCapMin: 25,                            // v2.7.7：最低捕捉率%（低于此值放弃追捕）
@@ -786,10 +787,33 @@ function PB_AFK_CORE() {
     var flow = [
       ['button.mm-item.play', null],                       // 开始游戏
       ['.mh-pill', /经典模式|clásico|classic/i],           // 经典模式（不计排名）
+      // v2.7.9：选最高解锁难度。0.11.9 menus.js 实证：.rg-tiers 里三个 .rg-tier 按钮
+      //   索引 0=普通/1=困难/2=噩梦；.locked=未解锁，.on=当前选中。选最靠后的未锁定项。
+      { action: function () {
+          if (!settings.autoDifficulty) return false;
+          var tiers = document.querySelectorAll('.rg-tier');
+          if (!tiers.length) return false;
+          var best = -1;
+          for (var k = 0; k < tiers.length; k++) {
+            if (tiers[k].classList.contains('locked')) continue;
+            best = k; // 索引越大难度越高，取最后一个未锁定的
+          }
+          if (best < 0 || tiers[best].classList.contains('on')) return false;
+          var label = (tiers[best].textContent || '').trim().split(/\s+/)[0] || ('难度' + best);
+          pbToastOnce('autoDiff', 6000, '⚔ 自动选择最高解锁难度：' + label, '#f2a516');
+          try { tiers[best].click(); } catch (e) {}
+          return true;
+        } },
       ['button.ls-go', null],                              // 选初始宝可梦确认
       ['button.btn.big.red', /出发|empezar|start/i]        // 出发
     ];
     for (var i = 0; i < flow.length; i++) {
+      if (flow[i].action) {
+        var done = false;
+        try { done = flow[i].action(); } catch (e) {}
+        if (done) { _lastAutoStart = now; return true; }
+        continue;
+      }
       var list;
       try { list = document.querySelectorAll(flow[i][0]); } catch (e) { continue; }
       for (var j = 0; j < list.length; j++) {
@@ -1811,6 +1835,7 @@ function PB_AFK_CORE() {
         (settings.smartForm ? ' · 💪智能F' : '') +
         (settings.smartFlee ? ' · 🏃残血逃' : '') +
         (settings.hunt ? ' · 🎯狩猎' : '') +
+        (settings.autoDifficulty ? ' · ⚔最高难度' : '') +
         (settings.smartPick ? ' · 💎精准拾取' : '') +
         (settings.smartCatch ? ' · 🎯智捕' : '') +
         (settings.interactMode === 'off' ? '' : ' · E拾取') +
@@ -2026,6 +2051,7 @@ function PB_AFK_CORE() {
         b.appendChild(checkRow('技能没满先选新招式', 'skillFirst'));
         b.appendChild(selRow('弹窗选第几项', 'interactPick', [['1', '第 1 项'], ['2', '第 2 项'], ['3', '第 3 项'], ['4', '第 4 项']]));
         b.appendChild(checkRow('主菜单自动开局(v2.7)', 'autoStart'));
+        b.appendChild(checkRow('自动选最高解锁难度(v2.7.9)', 'autoDifficulty'));
         b.appendChild(checkRow('攒3香开融合缝+选高质遗物(v2.7.3)', 'rifts'));
         b.appendChild(checkRow('自动选升级(第1项)', 'autoPick'));
         b.appendChild(checkRow('垃圾卡自动重抽(v2.7.6)', 'autoReroll'));
