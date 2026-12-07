@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         PokéBonk 后台挂机助手 (AFK Auto-Player)
 // @namespace    pokebonk-afk
-// @version 2.6.4
-// @description  阻止切屏自动暂停、后台持续运行，并自动 WASD 绕圈 + 空格 + Shift 打怪；F8 启停，F9 面板显隐。仅在 pokebonk.com 生效。
+// @version 2.7.0
+// @description  阻止切屏自动暂停、后台持续运行，自动 WASD 绕圈打怪 + 主菜单自动开局 + 弹窗自动处理；F8 启停，F9 面板显隐。仅在 pokebonk.com 生效。
 // @author       ZCode
 // @match        https://pokebonk.com/*
 // @match        https://*.pokebonk.com/*
@@ -22,7 +22,7 @@
  * ============================================================ */
 function PB_AFK_CORE() {
   'use strict';
-  var PB_AFK_VERSION = "2.6.4"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
+  var PB_AFK_VERSION = "2.7.0"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
   if (window.__pbg_run) return;
   window.__pbg_run = true;
 
@@ -48,6 +48,7 @@ function PB_AFK_CORE() {
     autoUnpause: true,                          // 自动点"继续"关闭暂停
     autoRestart: true,                          // 死亡/胜利结算后自动再来一次
     autoReconnect: true,                        // 断线后自动点"重试"
+    autoStart: true,                            // v2.7.0：主菜单/断线重连停选人界面时，自动点 开始游戏→经典模式→选初始宝可梦→出发
     autoPick: true,                             // 自动选升级（第 1 项）
     keepAlive: true,                            // 近无声保活音频，防后台限流
     panelVisible: true,
@@ -603,6 +604,36 @@ function PB_AFK_CORE() {
     return null;
   }
 
+  // v2.7.0：主菜单 / 断线重连后停在选人界面时，自动点进游戏。
+  //   bot.js 靠"frame 没被调用"判断不在对局中；油猴拿不到 run 对象，改用 DOM：
+  //   对局中一定有 .runclock 对局计时器，主菜单/选人界面没有 → 没有它时才走 flow。
+  //   四步 flow 与 bot.js 一致（经典模式=自由不计排名）。每步 800ms 节流防连点。
+  var _lastAutoStart = 0;
+  function autoStartFlow(now) {
+    if (!settings.autoStart || !settings.enabled) return false;
+    if (now - _lastAutoStart < 800) return false;
+    try { if (document.querySelector('.runclock')) return false; } catch (e) {} // 对局中不碰菜单
+    var flow = [
+      ['button.mm-item.play', null],                       // 开始游戏
+      ['.mh-pill', /经典模式|clásico|classic/i],           // 经典模式（不计排名）
+      ['button.ls-go', null],                              // 选初始宝可梦确认
+      ['button.btn.big.red', /出发|empezar|start/i]        // 出发
+    ];
+    for (var i = 0; i < flow.length; i++) {
+      var list;
+      try { list = document.querySelectorAll(flow[i][0]); } catch (e) { continue; }
+      for (var j = 0; j < list.length; j++) {
+        var el = list[j], re = flow[i][1];
+        if (re && !re.test((el.textContent || '').replace(/\s+/g, ''))) continue;
+        _lastAutoStart = now;
+        pbToastOnce('autoStart', 6000, '▶ 主菜单自动开局：' + (el.textContent || '').trim().slice(0, 10), '#3fd769');
+        try { el.click(); } catch (e) {}
+        return true;
+      }
+    }
+    return false;
+  }
+
   function fireDigit(n) { // Digit1..4：选择弹窗快捷键
     var code = 'Digit' + n;
     var t = fireTarget();
@@ -677,11 +708,17 @@ function PB_AFK_CORE() {
     pbToast(msg, color);
   }
   function overlayWatcherTick() {
-    if (!settings.autoUnpause && !settings.autoRestart && !settings.autoPick && !settings.autoReconnect) { watcherRetry = 0; pickRetry = 0; return; }
+    if (!settings.autoUnpause && !settings.autoRestart && !settings.autoPick && !settings.autoReconnect && !settings.autoStart) { watcherRetry = 0; pickRetry = 0; return; }
     // v2.4.1：守护器只在挂机开启时工作——F8 关掉 = 全停（含弹窗自动处理）。
     // 旧逻辑"关闭但页面切到后台时仍处理"在 realFocused 修复后暴露出来，
     // 用户反馈"关不掉，只停了走路"：关闭态还应自动点继续/重开/选卡，已移除。
     if (!settings.enabled) { watcherRetry = 0; pickRetry = 0; inCasino = false; return; }
+
+    // v2.7.0：自动开局（主菜单/选人界面）——必须在弹窗处理之前，否则停在主菜单时无人接管。
+    //   有 .modal（暂停/结算/升级弹窗）时不走菜单 flow，避免误点被遮挡的菜单按钮。
+    var hasModalNow = false;
+    try { hasModalNow = !!document.querySelector('.modal, .rl-wrap, .season-modal'); } catch (e) {}
+    if (!hasModalNow && autoStartFlow(performance.now())) return;
 
     // 取最上层的游戏弹窗（升级三选一 / 暂停 / 结算 都是 .modal，类名随版本会变，
     // 所以只依赖 .modal 容器和按钮文本，不依赖具体面板类名）
@@ -1579,6 +1616,7 @@ function PB_AFK_CORE() {
         b.appendChild(selRow('弹窗选择', 'pickMode', [['quality', '品质优先'], ['index', '按序号']]));
         b.appendChild(checkRow('技能没满先选新招式', 'skillFirst'));
         b.appendChild(selRow('弹窗选第几项', 'interactPick', [['1', '第 1 项'], ['2', '第 2 项'], ['3', '第 3 项'], ['4', '第 4 项']]));
+        b.appendChild(checkRow('主菜单自动开局(v2.7)', 'autoStart'));
         b.appendChild(checkRow('自动选升级(第1项)', 'autoPick'));
         b.appendChild(checkRow('自动关闭暂停(点继续)', 'autoUnpause'));
         b.appendChild(checkRow('结算后自动再来一次', 'autoRestart'));
