@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         PokéBonk 后台挂机助手 (AFK Auto-Player)
 // @namespace    pokebonk-afk
-// @version 2.7.4
-// @description  阻止切屏自动暂停、后台持续运行，自动 WASD 绕圈打怪 + 主菜单自动开局 + 弹窗自动处理 + 攒3香按X开融合缝；选卡按 计划>收藏>品质，遗物选方案内最高品质；F8 启停，F9 面板显隐。仅在 pokebonk.com 生效。
+// @version 2.7.5
+// @description  阻止切屏自动暂停、后台持续运行，自动 WASD 绕圈打怪 + 主菜单自动开局 + 弹窗自动处理 + 攒3香按X开融合缝；选卡按 计划>收藏>品质，遗物恒选品质最高；F8 启停，F9 面板显隐。仅在 pokebonk.com 生效。
 // @author       ZCode
 // @match        https://pokebonk.com/*
 // @match        https://*.pokebonk.com/*
@@ -22,7 +22,7 @@
  * ============================================================ */
 function PB_AFK_CORE() {
   'use strict';
-  var PB_AFK_VERSION = "2.7.4"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
+  var PB_AFK_VERSION = "2.7.5"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
   if (window.__pbg_run) return;
   window.__pbg_run = true;
 
@@ -38,7 +38,7 @@ function PB_AFK_CORE() {
     interactMode: 'tap', interactEvery: 1500,           // 交互 E：拾取/激活/捕捉（短间隔探）
     interactPick: 1,                                    // 交互弹窗选第几项（1-4；没有该项则兜底 1 → Esc）
     pickMode: 'quality',                                // 弹窗选择：quality=品质最高优先 / index=按序号
-    usePlan: true,                                      // v2.7.4：选卡按 方案>收藏>品质（游戏已标 DOM：.bp-on/.bp-badge.fav/.rl-planbadge）
+    usePlan: true,                                      // v2.7.4：选卡按 方案>收藏>品质（DOM：.bp-on/.bp-badge.fav/.fh-line.planned）；遗物不受此影响，恒选品质最高
     skillFirst: true,                                   // 技能优先：升级弹窗出现"新招式"卡时优先选（技能栏满后游戏不再提供新招式，自动恢复品质优先）
     pickLog: true,                                      // 自动选择时在屏幕上短暂提示选了什么
     circleMode: 'spring',                               // 绕圈模式：spring=弹簧前进扫图 / circle=原地闭合圆
@@ -865,26 +865,24 @@ function PB_AFK_CORE() {
         try { laterBtn.click(); } catch (e) {}
         return;
       }
-      // c) v2.7.1 裂隙遗物弹窗（.rl-wrap）→ 选品质最高的遗物（不再放弃）
+      // c) 裂隙遗物弹窗（.rl-wrap）→ 恒选品质最高（与选卡策略无关，不受 usePlan 影响）
       //    卡品质 = .rl-card 的 class r0-r4（r4=神话 legendary > r3 史诗 > r2 稀有 > r1 少见 > r0 普通）。
       //    两阶段：pick 阶段点 .rl-card 选品质最高；若栏位已满进入 replace 阶段（.rl-swap），
       //    再把旧遗物里品质最低的替换掉。全都按 r 数字选，语言无关。
       var rlWrap = null;
       try { rlWrap = mEl.querySelector('.rl-wrap'); } catch (e) {}
       if (rlWrap) {
-        function rlScore(el) {
+        // v2.7.5：遗物选择独立于选卡——恒按品质 r0-r4，不受 usePlan(方案/收藏)影响。
+        // 选卡的策略层（方案>收藏>品质）不作用于遗物：遗物只看品质最高。
+        function rlTier(el) {
           var m = /\br([0-4])\b/.exec(el.className || '');
-          var tier = m ? +m[1] : 0;
-          // v2.7.4：方案里的遗物（.rl-planbadge / .bp-badge）优先于纯品质高的
-          var planBadge = null;
-          try { planBadge = el.querySelector('.rl-planbadge, .bp-badge'); } catch (e) {}
-          return tier + (settings.usePlan && planBadge ? 100 : 0);
+          return m ? +m[1] : -1;
         }
         // replace 阶段：标题变成"¿Cuál sustituye...?"，.rl-swap 是已有遗物 → 点品质最低的换掉
         var swaps = [].slice.call(rlWrap.querySelectorAll('.rl-card.rl-swap'));
         if (swaps.length) {
-          var worst = swaps[0], wt = rlScore(worst);
-          for (var wi = 1; wi < swaps.length; wi++) { var tt = rlScore(swaps[wi]); if (tt < wt) { worst = swaps[wi]; wt = tt; } }
+          var worst = swaps[0], wt = rlTier(worst);
+          for (var wi = 1; wi < swaps.length; wi++) { var tt = rlTier(swaps[wi]); if (tt < wt) { worst = swaps[wi]; wt = tt; } }
           pbToastOnce('relicReplace', 5000, '💎 遗物栏已满：替换掉品质最低的（r' + wt + '）', '#a35cff');
           try { worst.click(); } catch (e) {}
           return;
@@ -892,7 +890,7 @@ function PB_AFK_CORE() {
         // pick 阶段：.rl-cards .rl-card（非 swap）→ 点品质最高的
         var cards = [].slice.call(rlWrap.querySelectorAll('.rl-cards .rl-card'));
         var best = null, bt = -1;
-        for (var ci = 0; ci < cards.length; ci++) { var ct2 = rlScore(cards[ci]); if (ct2 > bt) { best = cards[ci]; bt = ct2; } }
+        for (var ci = 0; ci < cards.length; ci++) { var ct2 = rlTier(cards[ci]); if (ct2 > bt) { best = cards[ci]; bt = ct2; } }
         if (best) {
           pbToastOnce('relicPick', 5000, '💎 裂纹遗物：已选品质最高（r' + bt + '）', '#a35cff');
           try { best.click(); } catch (e) {}
@@ -1726,7 +1724,7 @@ function PB_AFK_CORE() {
       } },
       { key: 'auto', name: '弹窗与自动化', defOpen: false, build: function (b) {
         b.appendChild(selRow('弹窗选择', 'pickMode', [['quality', '品质优先'], ['index', '按序号']]));
-        b.appendChild(checkRow('选卡按 方案>收藏>品质(v2.7.4)', 'usePlan'));
+        b.appendChild(checkRow('选卡按 方案>收藏>品质(不含遗物)', 'usePlan'));
         b.appendChild(checkRow('技能没满先选新招式', 'skillFirst'));
         b.appendChild(selRow('弹窗选第几项', 'interactPick', [['1', '第 1 项'], ['2', '第 2 项'], ['3', '第 3 项'], ['4', '第 4 项']]));
         b.appendChild(checkRow('主菜单自动开局(v2.7)', 'autoStart'));
