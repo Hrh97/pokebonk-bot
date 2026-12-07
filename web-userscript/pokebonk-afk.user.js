@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         PokéBonk 后台挂机助手 (AFK Auto-Player)
 // @namespace    pokebonk-afk
-// @version 2.7.6
-// @description  阻止切屏自动暂停、后台持续运行，自动 WASD 绕圈打怪 + 主菜单自动开局 + 弹窗自动处理 + 攒3香按X开融合缝；选卡按 计划>收藏>品质，遗物恒选品质最高；v2.7.6 存档后门深度决策（智能大招/极巨化/残血逃跑/重抽放逐/寻路狩猎/bossAt3/局数上限）；F8 启停，F9 面板显隐。仅在 pokebonk.com 生效。
+// @version 2.7.7
+// @description  阻止切屏自动暂停、后台持续运行，自动 WASD 绕圈打怪 + 主菜单自动开局 + 弹窗自动处理 + 攒3香按X开融合缝；选卡按 计划>收藏>品质，遗物恒选品质最高；v2.7.6 深度决策 + v2.7.7 精准拾取/智能捕捉/金币门槛；F8 启停，F9 面板显隐。仅在 pokebonk.com 生效。
 // @author       ZCode
 // @match        https://pokebonk.com/*
 // @match        https://*.pokebonk.com/*
@@ -22,7 +22,7 @@
  * ============================================================ */
 function PB_AFK_CORE() {
   'use strict';
-  var PB_AFK_VERSION = "2.7.6"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
+  var PB_AFK_VERSION = "2.7.7"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
   if (window.__pbg_run) return;
   window.__pbg_run = true;
 
@@ -63,6 +63,10 @@ function PB_AFK_CORE() {
     hunt: true,                                 // v2.7.6：主动狩猎——存档里闪光/精英/宝藏怪优先追
     bossAt3: true,                              // v2.7.6：区域剩3分钟时优先追守护者(召唤者)点位
     maxRuns: 0,                                 // v2.7.6：刷满N局自动停（0=不限）
+    smartPick: true,                            // v2.7.7：精准拾取——读存档pickups.kind按价值排序追（屏幕外也能追）
+    smartCatch: true,                           // v2.7.7：智能捕捉——用存档capRate筛选，只追抓得到的怪
+    catchCapMin: 25,                            // v2.7.7：最低捕捉率%（低于此值放弃追捕）
+    goldGate: 1000,                             // v2.7.7：金币低于此值时跳过付费类点位（0=不限制）
     autoPick: true,                             // 自动选升级（第 1 项）
     keepAlive: true,                            // 近无声保活音频，防后台限流
     panelVisible: true,
@@ -523,6 +527,9 @@ function PB_AFK_CORE() {
         banishes: g.run ? +g.run.banishes : 0,
         ultCharge: g.ult ? +g.ult.charge : 0,
         formsCharges: g.forms ? +g.forms.charges : 0,
+        gold: g.run && g.run.gold != null ? +g.run.gold : 0,
+        keys: g.run && g.run.keys != null ? +g.run.keys : 0,
+        saveAt: +outer.at || 0,
         n: +en.n || 0,
         alive, sp, ex, ez, hp, mhp, fl, cap,
         pkAlive: decodeTA(pk.alive), pkKind: decodeTA(pk.kind), pkX: decodeTA(pk.x), pkZ: decodeTA(pk.z), pkN: +pk.n || 0,
@@ -534,8 +541,9 @@ function PB_AFK_CORE() {
   }
   // 数玩家坐标 10 米内的存活怪数；顺带找闪光/精英/宝藏目标（hunt）与回血球（flee）
   function analyzeSave(g, now) {
-    var r = { near10: 0, bossNear: false, hunt: null, heal: null, danger: 0 };
+    var r = { near10: 0, bossNear: false, hunt: null, heal: null, danger: 0, pick: null, catchWorthy: null, lowGold: false };
     if (!g || !g.pos) return r;
+    r.lowGold = settings.goldGate > 0 && g.gold != null && g.gold < settings.goldGate;
     var px = g.pos[0], pz = g.pos[1];
     var a = g.alive, ex = g.ex, ez = g.ez, fl = g.fl, sp = g.sp;
     if (a && ex && ez) {
@@ -545,6 +553,14 @@ function PB_AFK_CORE() {
         var dx = ex[i] - px, dz = ez[i] - pz, d2 = dx * dx + dz * dz;
         if (d2 < 100) r.near10++;
         var flags = fl ? fl[i] : 0;
+        // v2.7.7 智能捕捉：存档 capRate（捕捉成功率）最高的存活怪，作为"抓得到"的目标
+        if (g.cap && d2 < 900) {
+          var cr = +g.cap[i] || 0;
+          var crPct = cr > 1 ? cr : cr * 100; // 兼容 0-1 与 0-100 两种存储
+          if (crPct >= num(settings.catchCapMin, 25) && (!r.catchWorthy || crPct > r.catchWorthy.rate || (crPct === r.catchWorthy.rate && d2 < r.catchWorthy.d2))) {
+            r.catchWorthy = { x: ex[i], z: ez[i], d2: d2, rate: crPct };
+          }
+        }
         var isSpecial = (flags & 1) !== 0 || (flags & 2) !== 0 || (flags & 64) !== 0; // Boss/Treasure/Elite 位
         if (isSpecial && d2 < 400) {
           if (!r.hunt || d2 < r.hunt.d2) r.hunt = { x: ex[i], z: ez[i], d2: d2, flags: flags };
@@ -552,13 +568,21 @@ function PB_AFK_CORE() {
         }
       }
     }
-    // 回血球：pickup kind=heal（枚举值随版本，用有限值集合兜底），25m 内且优先近的
+    // v2.7.7 精准拾取：pickups.kind 枚举（bot.js:129 实证）
+    //   0=xp 1=coin 2=heal 3=magnet 4=bomb 5=repel 6=candy 7=chestkey 8-12=TM
+    //   按"价值/(距离+常数)"打分，屏幕外的球也能追（不再只靠屏幕标签）。
+    var PK_W = [10, r.lowGold ? 20 : 6, 12, 5, 1, 1, 9, 9, 8, 8, 8, 8, 8]; // 缺钱时金币权重拉满
     if (g.pkAlive && g.pkX && g.pkZ) {
       var plim = Math.min(g.pkAlive.length, g.pkX.length, g.pkZ.length, g.pkN);
       for (var j = 0; j < plim; j++) {
         if (!g.pkAlive[j]) continue;
         var hx = g.pkX[j] - px, hz = g.pkZ[j] - pz, hd2 = hx * hx + hz * hz;
-        if (hd2 < 625 && (!r.heal || hd2 < r.heal.d2)) r.heal = { x: g.pkX[j], z: g.pkZ[j], d2: hd2 };
+        if (hd2 > 1600) continue; // 40m 外不追
+        var k = g.pkKind ? (+g.pkKind[j] || 0) : 1;
+        var w = PK_W[k] != null ? PK_W[k] : 5;
+        if (k === 2 && (!r.heal || hd2 < r.heal.d2)) r.heal = { x: g.pkX[j], z: g.pkZ[j], d2: hd2 };
+        var score = w / (Math.sqrt(hd2) + 3);
+        if (!r.pick || score > r.pick.score) r.pick = { x: g.pkX[j], z: g.pkZ[j], d2: hd2, kind: k, score: score };
       }
     }
     r.danger = r.near10;
@@ -1509,6 +1533,12 @@ function PB_AFK_CORE() {
       var fmP = hudNum('.fm-ring', '--p', 0);
       deep.formOk = !!(hudVisible('.formm') && deep.bossOn && (fmP >= 99 || fmP >= 0.99 || (deep.g && deep.g.formsCharges > 0)));
       deep.huntDir = (settings.hunt && deep.g && deep.a.hunt) ? worldToKeys(deep.g, deep.a.hunt.x, deep.a.hunt.z, now) : null;
+      // v2.7.7 智能捕捉：HUD 无信号时，存档里捕捉率够高的怪作为补充目标（主动去打残它）
+      deep.catchDir = (!catchMode && settings.smartCatch && deep.g && deep.a.catchWorthy)
+        ? worldToKeys(deep.g, deep.a.catchWorthy.x, deep.a.catchWorthy.z, now) : null;
+      // v2.7.7 精准拾取：存档里价值最高的球（屏幕外也能追）；缺钱时 coin 权重已在 analyzeSave 翻倍
+      deep.pickDir = (settings.smartPick && deep.g && deep.a.pick && deep.a.pick.d2 > 25)
+        ? worldToKeys(deep.g, deep.a.pick.x, deep.a.pick.z, now) : null;
     } catch (e) {}
 
     var want = new Set();
@@ -1545,6 +1575,18 @@ function PB_AFK_CORE() {
         if (navDir.a) want.add(KEY.a.code);
         if (navDir.d) want.add(KEY.d.code);
       }
+    } else if (deep.catchDir) {
+      // v2.7.7 智能捕捉补充：存档 capRate 达标的怪，朝它走（保留攻击打残）
+      if (deep.catchDir.w) want.add(KEY.w.code);
+      if (deep.catchDir.s) want.add(KEY.s.code);
+      if (deep.catchDir.a) want.add(KEY.a.code);
+      if (deep.catchDir.d) want.add(KEY.d.code);
+    } else if (deep.pickDir) {
+      // v2.7.7 精准拾取：无标签目标时追存档里价值最高的球（含屏幕外的）
+      if (deep.pickDir.w) want.add(KEY.w.code);
+      if (deep.pickDir.s) want.add(KEY.s.code);
+      if (deep.pickDir.a) want.add(KEY.a.code);
+      if (deep.pickDir.d) want.add(KEY.d.code);
     } else {
       seq[phase].forEach(function (d) { want.add(d.code); });
     }
@@ -1769,6 +1811,8 @@ function PB_AFK_CORE() {
         (settings.smartForm ? ' · 💪智能F' : '') +
         (settings.smartFlee ? ' · 🏃残血逃' : '') +
         (settings.hunt ? ' · 🎯狩猎' : '') +
+        (settings.smartPick ? ' · 💎精准拾取' : '') +
+        (settings.smartCatch ? ' · 🎯智捕' : '') +
         (settings.interactMode === 'off' ? '' : ' · E拾取') +
         (pinActive ? ' · 📍标记:' + (pinKind || '') + (pinDist || '') : '') +
         (catchMode ? ' · 🎯追捕' + (catchSource === 'mm' ? '(小地图)' : '') + (catchDist || '') : '') +
@@ -1967,6 +2011,10 @@ function PB_AFK_CORE() {
         b.appendChild(selRow('交互 E', 'interactMode', [['tap', '点按'], ['off', '关']]));
         b.appendChild(numRow('E间隔', 'interactEvery', 150, 5000, 50));
         b.appendChild(checkRow('优先追捕可捕捉目标', 'catchPriority'));
+        b.appendChild(checkRow('精准拾取存档球(v2.7.7)', 'smartPick'));
+        b.appendChild(checkRow('智能捕捉按捕捉率(v2.7.7)', 'smartCatch'));
+        b.appendChild(numRow('最低捕捉率%', 'catchCapMin', 0, 100, 5));
+        b.appendChild(numRow('金币门槛(0=不限)', 'goldGate', 0, 99999, 500));
         b.appendChild(selRow('自动寻路点位', 'navMode', [['safe', '开启(按下方多选)'], ['off', '关']]));
         navListEl = document.createElement('div');
         navListEl.className = 'pb-navlist';
