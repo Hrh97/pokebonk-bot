@@ -32,11 +32,13 @@ PokéBonk 电脑版的挂机刷局辅助：自动走位、收集、抓宝可梦�
 
 不玩桌面客户端、只在浏览器里玩 pokebonk.com？装 [Tampermonkey](https://www.tampermonkey.net/) 扩展后一键安装油猴版：
 
-**[点这里安装 pokebonk-afk 2.7.4](https://cdn.jsdelivr.net/gh/Hrh97/pokebonk-bot@d52264823cda3fe8fdccd1b2ff587ccc204f16d1/web-userscript/pokebonk-afk.user.js)**（Tampermonkey 会自动弹出安装页）
+**[点这里安装 pokebonk-afk 2.7.5](https://cdn.jsdelivr.net/gh/Hrh97/pokebonk-bot@0d90ff3fbcdf14300d3bd9c170c7b885b8113904/web-userscript/pokebonk-afk.user.js)**（Tampermonkey 会自动弹出安装页）
 
 油猴版功能：阻止切屏暂停、后台持续运行、自动 WASD 绕圈打怪、弹窗自动处理、封印挑战自动选；**F8 启停、F9 显隐面板**。v2.6.4 起 F8 停止后会自动恢复游戏音乐（修复后台停止后音频管线被 Chromium 挂起导致音乐不回的问题）。
 
-**v2.7.4 选卡分层（2026-12-07）**：升级卡按 **方案 > 收藏 > 品质** 三层选（对齐 bot.js），不再是纯品质——游戏在卡上标了 `.bp-on`/`.bp-badge.fav`/`.fh-line.planned`，脚本直接读；裂纹遗物优先选方案内的（`.rl-planbadge`），栏位满时换掉分数最低的那件。面板「弹窗与自动化 → 选卡按 方案>收藏>品质」可关。
+**v2.7.5 遗物/选卡解耦（2026-12-07）**：遗物选择恒为「品质最高」，与选卡策略彻底分开——「选卡按 方案>收藏>品质」只作用于升级卡，不作用于遗物。
+
+**v2.7.4 选卡分层（2026-12-07）**：升级卡按 **方案 > 收藏 > 品质** 三层选（对齐 bot.js），不再是纯品质——游戏在卡上标了 `.bp-on`/`.bp-badge.fav`/`.fh-line.planned`，脚本直接读；遗物选择见 v2.7.5（恒选品质最高，不受本开关影响）。面板「弹窗与自动化 → 选卡按 方案>收藏>品质」可关。
 
 **v2.7.3 攒香策略（2026-12-07）**：改掉"有 1 香就开"——现在 1-2 香一律攒着不浪费，攒满 3 香（融合缝）才按 X 开。源码实证融合缝只需按一下 X（`hit(KeyX)` 触发），不用长按 C。
 
