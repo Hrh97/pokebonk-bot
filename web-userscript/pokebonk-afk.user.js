@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         PokéBonk 后台挂机助手 (AFK Auto-Player)
 // @namespace    pokebonk-afk
-// @version 2.7.0
-// @description  阻止切屏自动暂停、后台持续运行，自动 WASD 绕圈打怪 + 主菜单自动开局 + 弹窗自动处理；F8 启停，F9 面板显隐。仅在 pokebonk.com 生效。
+// @version 2.7.1
+// @description  阻止切屏自动暂停、后台持续运行，自动 WASD 绕圈打怪 + 主菜单自动开局 + 弹窗自动处理 + 自动开裂缝并选最高品质遗物/词缀；F8 启停，F9 面板显隐。仅在 pokebonk.com 生效。
 // @author       ZCode
 // @match        https://pokebonk.com/*
 // @match        https://*.pokebonk.com/*
@@ -22,7 +22,7 @@
  * ============================================================ */
 function PB_AFK_CORE() {
   'use strict';
-  var PB_AFK_VERSION = "2.7.0"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
+  var PB_AFK_VERSION = "2.7.1"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
   if (window.__pbg_run) return;
   window.__pbg_run = true;
 
@@ -49,6 +49,7 @@ function PB_AFK_CORE() {
     autoRestart: true,                          // 死亡/胜利结算后自动再来一次
     autoReconnect: true,                        // 断线后自动点"重试"
     autoStart: true,                            // v2.7.0：主菜单/断线重连停选人界面时，自动点 开始游戏→经典模式→选初始宝可梦→出发
+    rifts: true,                                // v2.7.1：自动开裂缝（C）、选最高品质词缀、捡最高品质裂纹遗物
     autoPick: true,                             // 自动选升级（第 1 项）
     keepAlive: true,                            // 近无声保活音频，防后台限流
     panelVisible: true,
@@ -402,6 +403,7 @@ function PB_AFK_CORE() {
     shift: { key: 'Shift', code: 'ShiftLeft', keyCode: 16, location: 1 },
     r: { key: 'r', code: 'KeyR', keyCode: 82 },
     e: { key: 'e', code: 'KeyE', keyCode: 69 },
+    c: { key: 'c', code: 'KeyC', keyCode: 67 },
     esc: { key: 'Escape', code: 'Escape', keyCode: 27 },
     one: { key: '1', code: 'Digit1', keyCode: 49 }
   };
@@ -453,6 +455,8 @@ function PB_AFK_CORE() {
   // E 交互自适应退避：Esc 兜底触发（= E 弹窗选不了、人还在触发区）时翻倍延长 E 间隔，
   // 每 15 秒未再卡则减半，逐步恢复正常间隔，避免"弹窗→Esc→又弹"死循环
   var interactBackoff = 0, lastBackoffAt = 0;
+  // v2.7.1 裂隙自动化状态机：开缝(C)→走近撕裂口(按 E)→rc-card 选最高星→开局
+  var lastRiftUse = 0, riftSeenAt = 0;
   // 赌场（老虎机）逃逸标志：true 时 tick 停按 E，防止误触发抽奖烧钱
   var inCasino = false;
   // 自动寻路：游戏在 6-18m 内的可交互点（祭坛/宝箱/商店/挑战/圣地等）会显示 .wlabel
@@ -736,6 +740,31 @@ function PB_AFK_CORE() {
       return;
     }
 
+    // v2.7.1 裂隙弃牌卡（.rc-card，旧构筑里是 .rc-modal）：0.11.5 两段式开缝的第二步。
+    //   走近撕裂口按 E 后弹出：.rc-opt 词缀选项（mythic 多个，普通 1 个）、
+    //   .rc-go 绿色" Abrir la grieta"开场键、.btn.ghost"Ahora no"取消。
+    //   策略：mythic 选 stars 最高（.rc-star.on 数量最多），普通默认第一个；点 .rc-go 开场。绝不点取消（香已扣）。
+    try {
+      var rcCard = document.querySelector('.rc-card, .rc-modal');
+      if (rcCard && rcCard.offsetParent !== null) {
+        var opts = [].slice.call(rcCard.querySelectorAll('.rc-opt'));
+        if (opts.length > 1) {
+          var bestOpt = opts[0], bestStars = -1;
+          for (var oi = 0; oi < opts.length; oi++) {
+            var st = opts[oi].querySelectorAll('.rc-star.on').length;
+            if (!opts[oi].classList.contains('on')) { if (st > bestStars) { bestStars = st; bestOpt = opts[oi]; } }
+          }
+          if (!bestOpt.classList.contains('on')) { bestOpt.click(); return; }
+        }
+        var goBtn = rcCard.querySelector('.rc-go');
+        if (goBtn && !goBtn.disabled) {
+          pbToastOnce('riftOpen', 6000, '🌀 裂隙：已选最高星词缀，正在开场', '#36c96a');
+          try { goBtn.click(); } catch (e) {}
+          return;
+        }
+      }
+    } catch (e) {}
+
     if (!modals.length) { watcherRetry = 0; pickRetry = 0; inCasino = false; return; }
     var modal = modals[modals.length - 1];
 
@@ -825,18 +854,34 @@ function PB_AFK_CORE() {
         try { laterBtn.click(); } catch (e) {}
         return;
       }
-      // c) 裂隙遗物弹窗（.rl-wrap，栏位满时的替换选择）→ 点"一个都不带"放弃
+      // c) v2.7.1 裂隙遗物弹窗（.rl-wrap）→ 选品质最高的遗物（不再放弃）
+      //    卡品质 = .rl-card 的 class r0-r4（r4=神话 legendary > r3 史诗 > r2 稀有 > r1 少见 > r0 普通）。
+      //    两阶段：pick 阶段点 .rl-card 选品质最高；若栏位已满进入 replace 阶段（.rl-swap），
+      //    再把旧遗物里品质最低的替换掉。全都按 r 数字选，语言无关。
       var rlWrap = null;
       try { rlWrap = mEl.querySelector('.rl-wrap'); } catch (e) {}
       if (rlWrap) {
-        var rbtns = mEl.querySelectorAll('.actions button');
-        for (var ri = 0; ri < rbtns.length; ri++) {
-          var rt = (rbtns[ri].textContent || '').trim();
-          if (rt.indexOf('一个都不带') !== -1 || rt.indexOf('一個都不帶') !== -1 || /^(sin |take )?(nada|nothing|none)$/i.test(rt)) {
-            pbToastOnce('relicSkip', 5000, '💎 遗物弹窗（栏位已满），已自动点"一个都不带"', '#a35cff');
-            try { rbtns[ri].click(); } catch (e) {}
-            return;
-          }
+        function rlTier(el) {
+          var m = /\br([0-4])\b/.exec(el.className || '');
+          return m ? +m[1] : -1;
+        }
+        // replace 阶段：标题变成"¿Cuál sustituye...?"，.rl-swap 是已有遗物 → 点品质最低的换掉
+        var swaps = [].slice.call(rlWrap.querySelectorAll('.rl-card.rl-swap'));
+        if (swaps.length) {
+          var worst = swaps[0], wt = rlTier(worst);
+          for (var wi = 1; wi < swaps.length; wi++) { var tt = rlTier(swaps[wi]); if (tt < wt) { worst = swaps[wi]; wt = tt; } }
+          pbToastOnce('relicReplace', 5000, '💎 遗物栏已满：替换掉品质最低的（r' + wt + '）', '#a35cff');
+          try { worst.click(); } catch (e) {}
+          return;
+        }
+        // pick 阶段：.rl-cards .rl-card（非 swap）→ 点品质最高的
+        var cards = [].slice.call(rlWrap.querySelectorAll('.rl-cards .rl-card'));
+        var best = null, bt = -1;
+        for (var ci = 0; ci < cards.length; ci++) { var ct2 = rlTier(cards[ci]); if (ct2 > bt) { best = cards[ci]; bt = ct2; } }
+        if (best) {
+          pbToastOnce('relicPick', 5000, '💎 裂纹遗物：已选品质最高（r' + bt + '）', '#a35cff');
+          try { best.click(); } catch (e) {}
+          return;
         }
       }
     }
@@ -1260,6 +1305,39 @@ function PB_AFK_CORE() {
     } else if (!holdAttacks && settings.ultMode === 'tap' && now - lastUlt >= num(settings.ultEvery, 900)) {
       lastUlt = now; tap(KEY.r, num(settings.ultHold, 120), now); want.add(KEY.r.code);
     }
+    // v2.7.1 裂缝自动化（DOM 层）：
+    //  ① HUD 香槽 .inc（含 .inc-pips .on 数量 = 香数，.ready 表示可开）亮且对局中 → 按 C 开缝。
+    //     融合缝：.inc.fuse + 3 香 → 长按 C 0.7s（游戏 holdSecs=0.6）。
+    //  ② 撕裂口生成后，HUD 提示 [E] Ver la Grieta / [E] Elegir... 出现在 .prompt → 停绕圈朝它走，
+    //     由下方 E 交互块靠近快按 E 触发弃牌卡（rc-card）。30 秒过期自动放弃。
+    var riftPrompt = false, riftFused = false;
+    try {
+      var pEl0 = document.querySelector('#ui .prompt, .prompt');
+      if (pEl0 && pEl0.style.display !== 'none') {
+        var pt0 = pEl0.textContent || '';
+        riftPrompt = /\[E\]\s*(Ver la|Elegir en qué|查看|选择).*(Grieta|grieta|裂缝|裂隙)/i.test(pt0);
+      }
+      var incEl = document.querySelector('.inc');
+      if (incEl && incEl.style.display !== 'none') {
+        var pips = incEl.querySelectorAll('.inc-pips .on').length;
+        riftFused = !!(incEl.classList.contains('fuse') && pips >= 3);
+        // 有香、可开、场中无 modal、且无现成撕裂口提示 → 按 C（或融合长按 C）
+        var riftReady = incEl.classList.contains('ready') && pips > 0 && !riftPrompt;
+        var hasRiftModal = document.querySelector('.rc-card, .rc-modal, .rl-wrap');
+        if (settings.rifts && riftReady && !hasRiftModal && !inCasino && now - lastRiftUse > 21000) {
+          lastRiftUse = now;
+          if (riftFused) { press(KEY.c); want.add(KEY.c.code); pendingRelease.push({ def: KEY.c, at: now + 700 }); }
+          else tap(KEY.c, 60, now);
+          pbToastOnce('riftUse', 6000, '🌀 已按 C 开' + (riftFused ? '融合' : '普通') + '裂缝（' + pips + ' 香）', '#ff9f43');
+        }
+      }
+    } catch (e) {}
+    if (settings.rifts && riftPrompt) {
+      // 撕裂口提示亮起：朝屏幕中心站定（游戏把交互目标固定在视野前方），交 E 快按交互
+      riftSeenAt = now;
+      pbToastOnce('riftNear', 4000, '🌀 已到撕裂口，按 E 开场', '#36c96a');
+    }
+
     // 交互 E：拾取/激活/捕捉（无目标时按了无副作用，短间隔探；卡死时自动退避延长）
     // 赌场（老虎机）界面里禁按 E——E 会触发抽奖烧钱
     // 追捕模式："[E] 投掷精灵球"提示可见（精灵进 E 范围）时 350ms 快按扔球
@@ -1277,7 +1355,7 @@ function PB_AFK_CORE() {
         interactBackoff = Math.floor(interactBackoff / 2);
         lastBackoffAt = now;
       }
-      var effEvery = catchMode ? 350 : ((navActive || pinActive) ? 500 : (Math.max(150, num(settings.interactEvery, 1500)) + interactBackoff));
+      var effEvery = catchMode ? 350 : (riftPrompt ? 450 : ((navActive || pinActive) ? 500 : (Math.max(150, num(settings.interactEvery, 1500)) + interactBackoff)));
       if (!catchMode || promptCatch) {
         if (now - lastInteract >= effEvery) {
           lastInteract = now; tap(KEY.e, 60, now); want.add(KEY.e.code);
@@ -1617,6 +1695,7 @@ function PB_AFK_CORE() {
         b.appendChild(checkRow('技能没满先选新招式', 'skillFirst'));
         b.appendChild(selRow('弹窗选第几项', 'interactPick', [['1', '第 1 项'], ['2', '第 2 项'], ['3', '第 3 项'], ['4', '第 4 项']]));
         b.appendChild(checkRow('主菜单自动开局(v2.7)', 'autoStart'));
+        b.appendChild(checkRow('自动开裂缝+选高质遗物(v2.7.1)', 'rifts'));
         b.appendChild(checkRow('自动选升级(第1项)', 'autoPick'));
         b.appendChild(checkRow('自动关闭暂停(点继续)', 'autoUnpause'));
         b.appendChild(checkRow('结算后自动再来一次', 'autoRestart'));
