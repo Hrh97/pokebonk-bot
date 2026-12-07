@@ -32,9 +32,11 @@ PokéBonk 电脑版的挂机刷局辅助：自动走位、收集、抓宝可梦�
 
 不玩桌面客户端、只在浏览器里玩 pokebonk.com？装 [Tampermonkey](https://www.tampermonkey.net/) 扩展后一键安装油猴版：
 
-**[点这里安装 pokebonk-afk 2.7.5](https://cdn.jsdelivr.net/gh/Hrh97/pokebonk-bot@0d90ff3fbcdf14300d3bd9c170c7b885b8113904/web-userscript/pokebonk-afk.user.js)**（Tampermonkey 会自动弹出安装页）
+**[点这里安装 pokebonk-afk 2.7.6](https://cdn.jsdelivr.net/gh/Hrh97/pokebonk-bot@4b4c3616b3488bb55a2dc0dacd2e63d27921f6fe/web-userscript/pokebonk-afk.user.js)**（Tampermonkey 会自动弹出安装页）
 
 油猴版功能：阻止切屏暂停、后台持续运行、自动 WASD 绕圈打怪、弹窗自动处理、封印挑战自动选；**F8 启停、F9 显隐面板**。v2.6.4 起 F8 停止后会自动恢复游戏音乐（修复后台停止后音频管线被 Chromium 挂起导致音乐不回的问题）。
+
+**v2.7.6 深度决策整合（2026-12-07）**：把 bot.js 的战术决策层搬进油猴——利用游戏每 15s 写进 localStorage 的完整存档快照（含全部敌人坐标/血量/闪光/精英标记、拾取物、充能、重抽次数）+ 实时 HUD DOM。七项：①智能大招（充能满且 10m 内怪≥ultMin 才放 R）②智能极巨化（.fm-ring 满+.bossbar 在场才按 F）③残血逃跑（血<fleeHp%，找无怪回血球或逃向安全方向）④垃圾卡自动重抽/放逐（三张全垃圾重抽、同款垃圾卡出现≥3次放逐）⑤主动狩猎闪光/精英/宝藏怪 ⑥剩3分钟追守护者召唤 boss ⑦刷满 maxRuns 局自动停。存档类决策有约 15s 延迟（慢决策够用），放技能时机走实时 HUD。智能闪避仍需逐帧距离，未搬。
 
 **v2.7.5 遗物/选卡解耦（2026-12-07）**：遗物选择恒为「品质最高」，与选卡策略彻底分开——「选卡按 方案>收藏>品质」只作用于升级卡，不作用于遗物。
 
