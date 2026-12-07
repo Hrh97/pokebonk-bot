@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokéBonk 后台挂机助手 (AFK Auto-Player)
 // @namespace    pokebonk-afk
-// @version 2.8.2
+// @version 2.8.3
 // @description  阻止切屏自动暂停、后台持续运行，自动 WASD 绕圈打怪 + 主菜单自动开局 + 弹窗自动处理 + 攒3香按X开融合缝；选卡按 计划>收藏>品质，遗物恒选品质最高；v2.7.6 深度决策 + v2.7.7拾取/捕捉/金币门槛 + v2.7.8捕捉修正 + v2.7.9自动选最高解锁难度；F8 启停，F9 面板显隐。仅在 pokebonk.com 生效。
 // @author       ZCode
 // @match        https://pokebonk.com/*
@@ -22,7 +22,7 @@
  * ============================================================ */
 function PB_AFK_CORE() {
   'use strict';
-  var PB_AFK_VERSION = "2.8.2"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
+  var PB_AFK_VERSION = "2.8.3"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
   if (window.__pbg_run) return;
   window.__pbg_run = true;
 
@@ -101,6 +101,30 @@ function PB_AFK_CORE() {
   var nativeRAF = window.requestAnimationFrame.bind(window);
   var nativeCAF = window.cancelAnimationFrame.bind(window); // v2.6.1: 补上（原版缺失，Proxy 定义时立即求值致崩）
 
+  // v2.8.3：音频总开关——脚本运行时静音游戏，F8 暂停时恢复音乐
+  var audioSilenced = false;
+  var mediaOrigVol = new WeakMap();
+  var audioZeroGains = [];
+  function silenceAllMedia() {
+    try { document.querySelectorAll('audio,video').forEach(function (el) {
+      try { if (!mediaOrigVol.has(el)) mediaOrigVol.set(el, el.volume); } catch (e) {}
+    }); } catch (e) {}
+    audioSilenced = true;
+    try { document.querySelectorAll('audio,video').forEach(function (el) {
+      try { el.muted = true; el.volume = 0; } catch (e) {}
+    }); } catch (e) {}
+  }
+  function restoreAllMedia() {
+    audioSilenced = false;
+    try { document.querySelectorAll('audio,video').forEach(function (el) {
+      try { el.muted = false; el.volume = mediaOrigVol.has(el) ? mediaOrigVol.get(el) : 1; } catch (e) {}
+    }); } catch (e) {}
+  }
+  function setAudioSilenced(v) {
+    audioSilenced = v;
+    try { audioZeroGains.forEach(function (z) { try { z.gain.value = v ? 0 : 1; } catch (e) {} }); } catch (e) {}
+  }
+
   // ---- v2.5.7：媒体元素兜底静音 ----
   // 游戏若用动态 <audio>/<video>（如宝可梦叫声）发声，WebAudio 钩子拦不到。
   // 对所有 media 元素：非"保活音的 data URI"一律强制 muted+volume=0（含未来创建的）。
@@ -116,6 +140,7 @@ function PB_AFK_CORE() {
       } catch (e) { return false; }
     }
     function silence(el) {
+      if (!audioSilenced) return;
       try { el.muted = true; el.volume = 0; } catch (e) {}
     }
     // 已存在/未来存在的元素：属性钩 + 轮询兜底
@@ -131,19 +156,19 @@ function PB_AFK_CORE() {
     var origVolume = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "volume");
     if (origVolume && origVolume.set) {
       Object.defineProperty(HTMLMediaElement.prototype, "volume", {
-        get: function () { try { return isQuiet(this) ? (origVolume.get.call(this)) : 0; } catch (e) { return 0; } },
-        set: function (v) { try { if (!isQuiet(this)) v = 0; } catch (e) {} origVolume.set.call(this, v); },
+        get: function () { try { return (!audioSilenced || isQuiet(this)) ? (origVolume.get.call(this)) : 0; } catch (e) { return 0; } },
+        set: function (v) { try { if (audioSilenced && !isQuiet(this)) v = 0; } catch (e) {} origVolume.set.call(this, v); },
         configurable: true,
       });
       var origMuted = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "muted");
       Object.defineProperty(HTMLMediaElement.prototype, "muted", {
-        get: function () { try { return isQuiet(this) ? origMuted.get.call(this) : true; } catch (e) { return true; } },
-        set: function (v) { try { if (!isQuiet(this)) v = true; } catch (e) {} origMuted.set.call(this, v); },
+        get: function () { try { return (!audioSilenced || isQuiet(this)) ? origMuted.get.call(this) : true; } catch (e) { return true; } },
+        set: function (v) { try { if (audioSilenced && !isQuiet(this)) v = true; } catch (e) {} origMuted.set.call(this, v); },
         configurable: true,
       });
     }
     HTMLMediaElement.prototype.play = function () {
-      try { if (!isQuiet(this)) silence(this); } catch (e) {}
+      try { if (audioSilenced && !isQuiet(this)) silence(this); } catch (e) {}
       return origPlay.apply(this, arguments);
     };
   })();
@@ -163,12 +188,13 @@ function PB_AFK_CORE() {
         z.gain.value = 0;
         AudioNode.prototype.connect.call(z, ctx.destination);
         muteNodes.set(ctx, z);
+        audioZeroGains.push(z);
       }
       return z;
     }
     AudioNode.prototype.connect = function (target) {
       try {
-        if (target && typeof target.maxChannelCount === "number" && !(this instanceof MediaStreamAudioSourceNode)) {
+        if (audioSilenced && target && typeof target.maxChannelCount === "number" && !(this instanceof MediaStreamAudioSourceNode)) {
           var keepAlive = this instanceof GainNode && this.gain && this.gain.value <= 0.05;
           if (!keepAlive) {
             return nativeConnect.call(this, zeroFor(this.context));
@@ -1796,6 +1822,7 @@ bossItem: (function(){ var it=g.items||[]; for(var q=0;q<it.length;q++){if(it[q]
     wallHits = 0; lastChecksum = -1; lastWallCheck = 0;
     controllerTick = tick;
     try { if (settings.keepAlive) startKeepAlive(); } catch (e) {}
+    setAudioSilenced(true); silenceAllMedia();
     try { syncWorker(); } catch (e) {}
     // setInterval 备用驱动：Worker 失效/被禁时前台节奏不中断（后台仍靠 Worker）
     if (!controllerTimer) {
@@ -1811,6 +1838,7 @@ bossItem: (function(){ var it=g.items||[]; for(var q=0;q<it.length;q++){if(it[q]
     releaseAll();
     // v2.6.4：后台停止 → 保活管线降档保留（防 Chromium 挂起游戏音频）；前台 → 全关。
     stopKeepAlive(true);
+    setAudioSilenced(false); restoreAllMedia();
     try {
       // 喂合成 pointerdown + focus，让游戏音频引擎走自己的恢复分支
       var ev = new PointerEvent('pointerdown', { bubbles: true });
