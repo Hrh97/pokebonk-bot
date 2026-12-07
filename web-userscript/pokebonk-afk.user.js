@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokéBonk 后台挂机助手 (AFK Auto-Player)
 // @namespace    pokebonk-afk
-// @version 2.8.1
+// @version 2.8.2
 // @description  阻止切屏自动暂停、后台持续运行，自动 WASD 绕圈打怪 + 主菜单自动开局 + 弹窗自动处理 + 攒3香按X开融合缝；选卡按 计划>收藏>品质，遗物恒选品质最高；v2.7.6 深度决策 + v2.7.7拾取/捕捉/金币门槛 + v2.7.8捕捉修正 + v2.7.9自动选最高解锁难度；F8 启停，F9 面板显隐。仅在 pokebonk.com 生效。
 // @author       ZCode
 // @match        https://pokebonk.com/*
@@ -22,7 +22,7 @@
  * ============================================================ */
 function PB_AFK_CORE() {
   'use strict';
-  var PB_AFK_VERSION = "2.8.1"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
+  var PB_AFK_VERSION = "2.8.2"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
   if (window.__pbg_run) return;
   window.__pbg_run = true;
 
@@ -1546,6 +1546,9 @@ bossItem: (function(){ var it=g.items||[]; for(var q=0;q<it.length;q++){if(it[q]
     var deep = { g: null, a: null, flee: false, fleeDir: null, huntDir: null, ultOk: false, formOk: false, hpR: 1, bossOn: false, bossDir: null, bossRush: false };
     try {
       deep.g = readGameSave(now);
+      // v2.8.2 存档新鲜度：陈旧存档(>30s未写)或坐标越界(>160m)视为无效，禁用所有存档寻路
+      deep.saveFresh = !!(deep.g && deep.g.saveAt && (Date.now() - deep.g.saveAt < 30000) && deep.g.pos &&
+        Math.hypot(deep.g.pos[0], deep.g.pos[1]) < 160);
       deep.a = analyzeSave(deep.g, now);
       var hpTxt = hudText('.bar.hpbar b');
       var hpNow = parseFloat(hpTxt);
@@ -1553,7 +1556,7 @@ bossItem: (function(){ var it=g.items||[]; for(var q=0;q<it.length;q++){if(it[q]
       deep.hpR = (hpNow > 0 && hpMax > 0) ? (hpNow / hpMax) : (deep.g && deep.g.hp != null ? deep.g.hp : 1);
       deep.bossOn = hudVisible('.bossbar');
       var fleeAt = (deep.bossOn ? Math.max(num(settings.fleeHp, 30), 45) : num(settings.fleeHp, 30)) / 100;
-      deep.flee = !!(settings.smartFlee && deep.g && deep.g.pos && hpNow > 0 && deep.hpR < fleeAt && deep.a.near10 > 0);
+      deep.flee = !!(settings.smartFlee && deep.saveFresh && hpNow > 0 && deep.hpR < fleeAt && deep.a.near10 > 0);
       if (deep.flee) {
         if (deep.a.heal) deep.fleeDir = worldToKeys(deep.g, deep.a.heal.x, deep.a.heal.z, now);
         else deep.fleeDir = worldToKeys(deep.g, deep.g.pos[0] * 2, deep.g.pos[1] * 2, now);
@@ -1563,12 +1566,12 @@ bossItem: (function(){ var it=g.items||[]; for(var q=0;q<it.length;q++){if(it[q]
       deep.ultOk = !!(ultReady && deep.a.near10 >= num(settings.ultMin, 12));
       var fmP = hudNum('.fm-ring', '--p', 0);
       deep.formOk = !!(hudVisible('.formm') && deep.bossOn && (fmP >= 99 || fmP >= 0.99 || (deep.g && deep.g.formsCharges > 0)));
-      deep.huntDir = (settings.hunt && deep.g && deep.a.hunt) ? worldToKeys(deep.g, deep.a.hunt.x, deep.a.hunt.z, now) : null;
+      deep.huntDir = (settings.hunt && deep.saveFresh && deep.a.hunt) ? worldToKeys(deep.g, deep.a.hunt.x, deep.a.hunt.z, now) : null;
       // v2.7.7 智能捕捉：HUD 无信号时，存档里捕捉率够高的怪作为补充目标（主动去打残它）
-      deep.catchDir = (!catchMode && settings.smartCatch && deep.g && deep.a.catchWorthy)
+      deep.catchDir = (!catchMode && settings.smartCatch && deep.saveFresh && deep.a.catchWorthy)
         ? worldToKeys(deep.g, deep.a.catchWorthy.x, deep.a.catchWorthy.z, now) : null;
       // v2.7.7 精准拾取：存档里价值最高的球（屏幕外也能追）；缺钱时 coin 权重已在 analyzeSave 翻倍
-      deep.pickDir = (settings.smartPick && deep.g && deep.a.pick && deep.a.pick.d2 > 25)
+      deep.pickDir = (settings.smartPick && deep.saveFresh && deep.a.pick && deep.a.pick.d2 > 25)
         ? worldToKeys(deep.g, deep.a.pick.x, deep.a.pick.z, now) : null;
       // v2.8.0 主动开boss：区域倒计时<=4分钟(读实时 .timer)/最终关 且 boss 未召唤 → 朝存档 boss 坐标走
       //   存档 stageTime 15s 才写一次、开局读到的是上局残留，故以实时 .timer 为准，stageTime 仅兜底。
@@ -1577,13 +1580,13 @@ bossItem: (function(){ var it=g.items||[]; for(var q=0;q<it.length;q++){if(it[q]
       var zStage = deep.g && deep.g.stageTime != null ? deep.g.stageTime : -1;
       var zFinal = (function(){ try { return /3\s*\/\s*3/.test(hudText('.ht-zone')); } catch(e){ return false; } })();
       var zTimeUp = (zRemain > 0 && zRemain <= 240) || zStage >= 360;
-      deep.bossRush = !!(settings.bossRush && deep.g && deep.g.bossItem && !deep.g.bossItem.used && !deep.g.bossSpawned && !deep.bossOn && (zTimeUp || zFinal));
+      deep.bossRush = !!(settings.bossRush && deep.saveFresh && deep.g.bossItem && !deep.g.bossItem.used && !deep.g.bossSpawned && !deep.bossOn && (zTimeUp || zFinal));
       if (deep.bossRush) deep.bossDir = worldToKeys(deep.g, deep.g.bossItem.x, deep.g.bossItem.z, now);
     } catch (e) {}
 
     // v2.8.1 卡住突围检测（存档 pos 位移）——独立于 mmChecksum 像素方案
     try {
-      if (settings.edgeEscape && deep.g && deep.g.pos && !deep.bossOn && !catchMode && !pinActive && now - escAt >= 1500) {
+      if (settings.edgeEscape && deep.saveFresh && !deep.bossOn && !catchMode && !pinActive && now - escAt >= 1500) {
         var moved = escPos ? Math.hypot(deep.g.pos[0] - escPos[0], deep.g.pos[1] - escPos[1]) : 99;
         escAt = now; escPos = deep.g.pos.slice();
         escTicks = moved < 0.6 ? escTicks + 1 : 0;
