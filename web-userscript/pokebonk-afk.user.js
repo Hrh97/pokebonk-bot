@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         PokéBonk 后台挂机助手 (AFK Auto-Player)
 // @namespace    pokebonk-afk
-// @version 2.7.7
-// @description  阻止切屏自动暂停、后台持续运行，自动 WASD 绕圈打怪 + 主菜单自动开局 + 弹窗自动处理 + 攒3香按X开融合缝；选卡按 计划>收藏>品质，遗物恒选品质最高；v2.7.6 深度决策 + v2.7.7 精准拾取/智能捕捉/金币门槛；F8 启停，F9 面板显隐。仅在 pokebonk.com 生效。
+// @version 2.7.8
+// @description  阻止切屏自动暂停、后台持续运行，自动 WASD 绕圈打怪 + 主菜单自动开局 + 弹窗自动处理 + 攒3香按X开融合缝；选卡按 计划>收藏>品质，遗物恒选品质最高；v2.7.6 深度决策 + v2.7.7拾取/捕捉/金币门槛 + v2.7.8捕捉修正；F8 启停，F9 面板显隐。仅在 pokebonk.com 生效。
 // @author       ZCode
 // @match        https://pokebonk.com/*
 // @match        https://*.pokebonk.com/*
@@ -22,7 +22,7 @@
  * ============================================================ */
 function PB_AFK_CORE() {
   'use strict';
-  var PB_AFK_VERSION = "2.7.7"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
+  var PB_AFK_VERSION = "2.7.8"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
   if (window.__pbg_run) return;
   window.__pbg_run = true;
 
@@ -530,6 +530,7 @@ function PB_AFK_CORE() {
         gold: g.run && g.run.gold != null ? +g.run.gold : 0,
         keys: g.run && g.run.keys != null ? +g.run.keys : 0,
         saveAt: +outer.at || 0,
+        capture: g.capture ? { state: g.capture.state, index: +g.capture.index, shiny: !!g.capture.shiny } : null,
         n: +en.n || 0,
         alive, sp, ex, ez, hp, mhp, fl, cap,
         pkAlive: decodeTA(pk.alive), pkKind: decodeTA(pk.kind), pkX: decodeTA(pk.x), pkZ: decodeTA(pk.z), pkN: +pk.n || 0,
@@ -553,13 +554,12 @@ function PB_AFK_CORE() {
         var dx = ex[i] - px, dz = ez[i] - pz, d2 = dx * dx + dz * dz;
         if (d2 < 100) r.near10++;
         var flags = fl ? fl[i] : 0;
-        // v2.7.7 智能捕捉：存档 capRate（捕捉成功率）最高的存活怪，作为"抓得到"的目标
-        if (g.cap && d2 < 900) {
-          var cr = +g.cap[i] || 0;
-          var crPct = cr > 1 ? cr : cr * 100; // 兼容 0-1 与 0-100 两种存储
-          if (crPct >= num(settings.catchCapMin, 25) && (!r.catchWorthy || crPct > r.catchWorthy.rate || (crPct === r.catchWorthy.rate && d2 < r.catchWorthy.d2))) {
-            r.catchWorthy = { x: ex[i], z: ez[i], d2: d2, rate: crPct };
-          }
+        // v2.7.8 智能捕捉修正：capRate 实测恒为 0（只有扔球瞬间才写），不能用来筛选。
+        //   bot.js:229-231 实证用 capture.state/index：fight/roaming=要先打虚弱，weakened=可扔球。
+        //   capture.index 是怪在敌人数组里的下标——直接按它锁定目标坐标。
+        if (g.capture && g.capture.index === i &&
+            (g.capture.state === 'fight' || g.capture.state === 'roaming' || g.capture.state === 'weakened')) {
+          r.catchWorthy = { x: ex[i], z: ez[i], d2: d2, rate: g.capture.state, shiny: !!g.capture.shiny };
         }
         var isSpecial = (flags & 1) !== 0 || (flags & 2) !== 0 || (flags & 64) !== 0; // Boss/Treasure/Elite 位
         if (isSpecial && d2 < 400) {
@@ -2013,7 +2013,6 @@ function PB_AFK_CORE() {
         b.appendChild(checkRow('优先追捕可捕捉目标', 'catchPriority'));
         b.appendChild(checkRow('精准拾取存档球(v2.7.7)', 'smartPick'));
         b.appendChild(checkRow('智能捕捉按捕捉率(v2.7.7)', 'smartCatch'));
-        b.appendChild(numRow('最低捕捉率%', 'catchCapMin', 0, 100, 5));
         b.appendChild(numRow('金币门槛(0=不限)', 'goldGate', 0, 99999, 500));
         b.appendChild(selRow('自动寻路点位', 'navMode', [['safe', '开启(按下方多选)'], ['off', '关']]));
         navListEl = document.createElement('div');
