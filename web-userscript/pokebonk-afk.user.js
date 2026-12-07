@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         PokéBonk 后台挂机助手 (AFK Auto-Player)
 // @namespace    pokebonk-afk
-// @version 2.7.2
-// @description  阻止切屏自动暂停、后台持续运行，自动 WASD 绕圈打怪 + 主菜单自动开局 + 弹窗自动处理 + 按HUD键开裂缝并选最高品质遗物/词缀；F8 启停，F9 面板显隐。仅在 pokebonk.com 生效。
+// @version 2.7.3
+// @description  阻止切屏自动暂停、后台持续运行，自动 WASD 绕圈打怪 + 主菜单自动开局 + 弹窗自动处理 + 攒3香按X开融合裂缝并选最高品质遗物/词缀；F8 启停，F9 面板显隐。仅在 pokebonk.com 生效。
 // @author       ZCode
 // @match        https://pokebonk.com/*
 // @match        https://*.pokebonk.com/*
@@ -22,7 +22,7 @@
  * ============================================================ */
 function PB_AFK_CORE() {
   'use strict';
-  var PB_AFK_VERSION = "2.7.2"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
+  var PB_AFK_VERSION = "2.7.3"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
   if (window.__pbg_run) return;
   window.__pbg_run = true;
 
@@ -49,7 +49,7 @@ function PB_AFK_CORE() {
     autoRestart: true,                          // 死亡/胜利结算后自动再来一次
     autoReconnect: true,                        // 断线后自动点"重试"
     autoStart: true,                            // v2.7.0：主菜单/断线重连停选人界面时，自动点 开始游戏→经典模式→选初始宝可梦→出发
-    rifts: true,                                // v2.7.1：自动开裂缝（C）、选最高品质词缀、捡最高品质裂纹遗物
+    rifts: true,                                // v2.7.3：攒满3香按X开融合缝、选最高品质词缀、捡最高品质裂纹遗物
     autoPick: true,                             // 自动选升级（第 1 项）
     keepAlive: true,                            // 近无声保活音频，防后台限流
     panelVisible: true,
@@ -1315,12 +1315,12 @@ function PB_AFK_CORE() {
     } else if (!holdAttacks && settings.ultMode === 'tap' && now - lastUlt >= num(settings.ultEvery, 900)) {
       lastUlt = now; tap(KEY.r, num(settings.ultHold, 120), now); want.add(KEY.r.code);
     }
-    // v2.7.1 裂缝自动化（DOM 层）：
-    //  ① HUD 香槽 .inc（含 .inc-pips .on 数量 = 香数，.ready 表示可开）亮且对局中 → 按 HUD 显示的键开缝。
-    //     普通键读 kbd（默认 X），融合键读 kbd.inc-fk；融合缝 3 香时长按 0.7s（游戏 holdSecs=0.6）。绝不硬编码按键。
+    // v2.7.3 裂缝自动化（DOM 层）：
+    //  ① 攒香策略：1-2 香不开、攒着；满 3 香(.inc.fuse) 才按融合键 X 开融合缝。
+    //     源码实证 t.hit('KeyX')&&fuseOn → use(!0)，X 是 hit 触发单击即可（长按是 C 的机制，不再用）。
     //  ② 撕裂口生成后，HUD 提示 [E] Ver la Grieta / [E] Elegir... 出现在 .prompt → 停绕圈朝它走，
     //     由下方 E 交互块靠近快按 E 触发弃牌卡（rc-card）。30 秒过期自动放弃。
-    var riftPrompt = false, riftFused = false;
+    var riftPrompt = false;
     try {
       var pEl0 = document.querySelector('#ui .prompt, .prompt');
       if (pEl0 && pEl0.style.display !== 'none') {
@@ -1330,18 +1330,17 @@ function PB_AFK_CORE() {
       var incEl = document.querySelector('.inc');
       if (incEl && incEl.style.display !== 'none') {
         var pips = incEl.querySelectorAll('.inc-pips .on').length;
-        riftFused = !!(incEl.classList.contains('fuse') && pips >= 3);
-        // 有香、可开、场中无 modal、且无现成撕裂口提示 → 按 C（或融合长按 C）
-        var riftReady = incEl.classList.contains('ready') && pips > 0 && !riftPrompt;
+        // v2.7.3：只有攒够 3 香且 .fuse 可融合时才开；1-2 香一律攒着不开
+        var riftReady = pips >= 3 && incEl.classList.contains('fuse') && !riftPrompt;
         var hasRiftModal = document.querySelector('.rc-card, .rc-modal, .rl-wrap');
         if (settings.rifts && riftReady && !hasRiftModal && !inCasino && now - lastRiftUse > 21000) {
           lastRiftUse = now;
-          var kbdEl = riftFused ? (incEl.querySelector('kbd.inc-fk') || incEl.querySelector('kbd')) : incEl.querySelector('kbd:not(.inc-fk)');
-          var incDef = defFromLabel(kbdEl ? kbdEl.textContent : '') || KEY.x;
-          var incLabel = (kbdEl ? kbdEl.textContent : 'X').trim().toUpperCase();
-          if (riftFused) { press(incDef); want.add(incDef.code); pendingRelease.push({ def: incDef, at: now + 700 }); }
-          else tap(incDef, 60, now);
-          pbToastOnce('riftUse', 6000, '🌀 已按 ' + incLabel + ' 开' + (riftFused ? '融合' : '普通') + '裂缝（' + pips + ' 香）', '#ff9f43');
+          // 融合键读 kbd.inc-fk（默认 X）——源码 hit 单击即开融合缝，不用长按
+          var fkbdEl = incEl.querySelector('kbd.inc-fk') || incEl.querySelector('kbd');
+          var incDef = defFromLabel(fkbdEl ? fkbdEl.textContent : '') || KEY.x;
+          var incLabel = (fkbdEl ? fkbdEl.textContent : 'X').trim().toUpperCase();
+          tap(incDef, 60, now);
+          pbToastOnce('riftUse', 6000, '🌀 3 香已满，按 ' + incLabel + ' 开融合裂缝', '#ff9f43');
         }
       }
     } catch (e) {}
@@ -1708,7 +1707,7 @@ function PB_AFK_CORE() {
         b.appendChild(checkRow('技能没满先选新招式', 'skillFirst'));
         b.appendChild(selRow('弹窗选第几项', 'interactPick', [['1', '第 1 项'], ['2', '第 2 项'], ['3', '第 3 项'], ['4', '第 4 项']]));
         b.appendChild(checkRow('主菜单自动开局(v2.7)', 'autoStart'));
-        b.appendChild(checkRow('自动开裂缝+选高质遗物(v2.7.1)', 'rifts'));
+        b.appendChild(checkRow('攒3香开融合缝+选高质遗物(v2.7.3)', 'rifts'));
         b.appendChild(checkRow('自动选升级(第1项)', 'autoPick'));
         b.appendChild(checkRow('自动关闭暂停(点继续)', 'autoUnpause'));
         b.appendChild(checkRow('结算后自动再来一次', 'autoRestart'));
