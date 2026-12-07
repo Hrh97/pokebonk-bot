@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokéBonk 后台挂机助手 (AFK Auto-Player)
 // @namespace    pokebonk-afk
-// @version 2.8.0
+// @version 2.8.1
 // @description  阻止切屏自动暂停、后台持续运行，自动 WASD 绕圈打怪 + 主菜单自动开局 + 弹窗自动处理 + 攒3香按X开融合缝；选卡按 计划>收藏>品质，遗物恒选品质最高；v2.7.6 深度决策 + v2.7.7拾取/捕捉/金币门槛 + v2.7.8捕捉修正 + v2.7.9自动选最高解锁难度；F8 启停，F9 面板显隐。仅在 pokebonk.com 生效。
 // @author       ZCode
 // @match        https://pokebonk.com/*
@@ -22,7 +22,7 @@
  * ============================================================ */
 function PB_AFK_CORE() {
   'use strict';
-  var PB_AFK_VERSION = "2.8.0"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
+  var PB_AFK_VERSION = "2.8.1"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
   if (window.__pbg_run) return;
   window.__pbg_run = true;
 
@@ -65,6 +65,7 @@ function PB_AFK_CORE() {
     maxRuns: 0,                                 // v2.7.6：刷满N局自动停（0=不限）
     autoDifficulty: true,                       // v2.7.9：自动开局选最高解锁难度（困难/噩梦）
     bossRush: true,                             // v2.8.0：存档 boss 坐标 forced 召唤/追击（替代失效的 wlabel bossAt3）
+    edgeEscape: true,                           // v2.8.1：卡边/卡住自动向地图中心突围（存档位移检测）
     smartPick: true,                            // v2.7.7：精准拾取——读存档pickups.kind按价值排序追（屏幕外也能追）
     smartCatch: true,                           // v2.7.7：智能捕捉——用存档capRate筛选，只追抓得到的怪
     catchCapMin: 25,                            // v2.7.7：最低捕捉率%（低于此值放弃追捕）
@@ -688,6 +689,8 @@ bossItem: (function(){ var it=g.items||[]; for(var q=0;q<it.length;q++){if(it[q]
   var DRIFT_AXES = ['n', 'e', 's', 'w'];
   var DRIFT_NAMES = { n: '上', e: '右', s: '下', w: '左' };
   var driftIdx = 0, lastDriftChange = 0, wallHits = 0, lastWallCheck = 0, lastChecksum = -1;
+  // v2.8.1 卡住突围：存档 pos 每 1.5s 采样，连续 3 次位移<0.6m → 朝地图中心突围
+  var escPos = null, escAt = 0, escTicks = 0, escUntil = 0, escDir = null;
   var springPhase = 0, lastPhaseAt = 0, curPhaseDur = 1000;
   var driftNameNow = '';
   function phaseAxis(phase, ccw) {
@@ -1578,6 +1581,23 @@ bossItem: (function(){ var it=g.items||[]; for(var q=0;q<it.length;q++){if(it[q]
       if (deep.bossRush) deep.bossDir = worldToKeys(deep.g, deep.g.bossItem.x, deep.g.bossItem.z, now);
     } catch (e) {}
 
+    // v2.8.1 卡住突围检测（存档 pos 位移）——独立于 mmChecksum 像素方案
+    try {
+      if (settings.edgeEscape && deep.g && deep.g.pos && !deep.bossOn && !catchMode && !pinActive && now - escAt >= 1500) {
+        var moved = escPos ? Math.hypot(deep.g.pos[0] - escPos[0], deep.g.pos[1] - escPos[1]) : 99;
+        escAt = now; escPos = deep.g.pos.slice();
+        escTicks = moved < 0.6 ? escTicks + 1 : 0;
+        if (escTicks >= 3) { // 连续 3 次采样(约4.5s)几乎没动 → 卡住
+          var ex = deep.g.pos[0], ez = deep.g.pos[1];
+          escDir = Math.abs(ex) > Math.abs(ez) ? (ex > 0 ? { a: 1 } : { d: 1 }) : (ez > 0 ? { w: 1 } : { s: 1 });
+          escUntil = now + 2600; escTicks = 0;
+          driftIdx = (driftIdx + 1) % 4; lastDriftChange = now; wallHits = 0;
+          pbToastOnce('esc' + Math.floor(now / 20000), 6000, '🧱 卡住突围：朝地图中心 ' +
+            (escDir.a ? '左' : escDir.d ? '右' : escDir.w ? '上' : '下'), '#ff9f43');
+        }
+      }
+    } catch (e) {}
+
     var want = new Set();
     if (pinActive && pinDir) {
       // 地图标记（最高优先级）：用户手动放置，按方位走过去；保留攻击（路过清怪）
@@ -1591,6 +1611,10 @@ bossItem: (function(){ var it=g.items||[]; for(var q=0;q<it.length;q++){if(it[q]
       if (deep.fleeDir.s) want.add(KEY.s.code);
       if (deep.fleeDir.a) want.add(KEY.a.code);
       if (deep.fleeDir.d) want.add(KEY.d.code);
+    } else if (now < escUntil && escDir) {
+      // v2.8.1 卡住突围：朝地图中心走 2.6s
+      if (escDir.w) want.add(KEY.w.code); if (escDir.s) want.add(KEY.s.code);
+      if (escDir.a) want.add(KEY.a.code); if (escDir.d) want.add(KEY.d.code);
     } else if (deep.bossRush && deep.bossDir) {
       // v2.8.0 主动开boss：boss 未召唤+窗口到，朝存档 boss 点位走，到点 E 交互召唤
       if (deep.bossDir.w) want.add(KEY.w.code);
@@ -2078,6 +2102,7 @@ bossItem: (function(){ var it=g.items||[]; for(var q=0;q<it.length;q++){if(it[q]
         b.appendChild(checkRow('垃圾卡自动放逐(v2.7.6)', 'autoBanish'));
         b.appendChild(numRow('放逐至少留N次', 'keepBanish', 0, 5, 1));
         b.appendChild(checkRow('主动狩猎闪光/精英(v2.7.6)', 'hunt'));
+        b.appendChild(checkRow('卡边自动突围(v2.8.1)', 'edgeEscape'));
         b.appendChild(checkRow('主动开boss/打boss(v2.8.0)', 'bossRush'));
 b.appendChild(checkRow('剩3分钟追守护者(v2.7.6)', 'bossAt3'));
         b.appendChild(numRow('刷满N局自动停(0不限)', 'maxRuns', 0, 999, 10));
