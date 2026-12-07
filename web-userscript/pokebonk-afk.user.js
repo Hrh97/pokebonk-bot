@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         PokéBonk 后台挂机助手 (AFK Auto-Player)
 // @namespace    pokebonk-afk
-// @version 2.7.1
-// @description  阻止切屏自动暂停、后台持续运行，自动 WASD 绕圈打怪 + 主菜单自动开局 + 弹窗自动处理 + 自动开裂缝并选最高品质遗物/词缀；F8 启停，F9 面板显隐。仅在 pokebonk.com 生效。
+// @version 2.7.2
+// @description  阻止切屏自动暂停、后台持续运行，自动 WASD 绕圈打怪 + 主菜单自动开局 + 弹窗自动处理 + 按HUD键开裂缝并选最高品质遗物/词缀；F8 启停，F9 面板显隐。仅在 pokebonk.com 生效。
 // @author       ZCode
 // @match        https://pokebonk.com/*
 // @match        https://*.pokebonk.com/*
@@ -22,7 +22,7 @@
  * ============================================================ */
 function PB_AFK_CORE() {
   'use strict';
-  var PB_AFK_VERSION = "2.7.1"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
+  var PB_AFK_VERSION = "2.7.2"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
   if (window.__pbg_run) return;
   window.__pbg_run = true;
 
@@ -404,11 +404,21 @@ function PB_AFK_CORE() {
     r: { key: 'r', code: 'KeyR', keyCode: 82 },
     e: { key: 'e', code: 'KeyE', keyCode: 69 },
     c: { key: 'c', code: 'KeyC', keyCode: 67 },
+    x: { key: 'x', code: 'KeyX', keyCode: 88 },
     esc: { key: 'Escape', code: 'Escape', keyCode: 27 },
     one: { key: '1', code: 'Digit1', keyCode: 49 }
   };
   var DEF_BY_CODE = {};
   Object.keys(KEY).forEach(function (k) { DEF_BY_CODE[KEY[k].code] = KEY[k]; });
+  // v2.7.2：从 HUD kbd 文本反推按键 def——开缝键随游戏设置/版本变（默认 X，别硬编码 C）。
+  function defFromLabel(label) {
+    var m = /([A-Za-z0-9])/.exec(String(label || ''));
+    if (!m) return null;
+    var ch = m[1].toUpperCase();
+    return /^[A-Z]$/.test(ch)
+      ? { key: ch.toLowerCase(), code: 'Key' + ch, keyCode: ch.charCodeAt(0) }
+      : { key: ch, code: 'Digit' + ch, keyCode: 48 + (+ch) };
+  }
 
   var held = new Set();          // 当前按住的 code
   var pendingRelease = [];       // 点按模式下的待松开 {def, at}
@@ -1306,8 +1316,8 @@ function PB_AFK_CORE() {
       lastUlt = now; tap(KEY.r, num(settings.ultHold, 120), now); want.add(KEY.r.code);
     }
     // v2.7.1 裂缝自动化（DOM 层）：
-    //  ① HUD 香槽 .inc（含 .inc-pips .on 数量 = 香数，.ready 表示可开）亮且对局中 → 按 C 开缝。
-    //     融合缝：.inc.fuse + 3 香 → 长按 C 0.7s（游戏 holdSecs=0.6）。
+    //  ① HUD 香槽 .inc（含 .inc-pips .on 数量 = 香数，.ready 表示可开）亮且对局中 → 按 HUD 显示的键开缝。
+    //     普通键读 kbd（默认 X），融合键读 kbd.inc-fk；融合缝 3 香时长按 0.7s（游戏 holdSecs=0.6）。绝不硬编码按键。
     //  ② 撕裂口生成后，HUD 提示 [E] Ver la Grieta / [E] Elegir... 出现在 .prompt → 停绕圈朝它走，
     //     由下方 E 交互块靠近快按 E 触发弃牌卡（rc-card）。30 秒过期自动放弃。
     var riftPrompt = false, riftFused = false;
@@ -1326,9 +1336,12 @@ function PB_AFK_CORE() {
         var hasRiftModal = document.querySelector('.rc-card, .rc-modal, .rl-wrap');
         if (settings.rifts && riftReady && !hasRiftModal && !inCasino && now - lastRiftUse > 21000) {
           lastRiftUse = now;
-          if (riftFused) { press(KEY.c); want.add(KEY.c.code); pendingRelease.push({ def: KEY.c, at: now + 700 }); }
-          else tap(KEY.c, 60, now);
-          pbToastOnce('riftUse', 6000, '🌀 已按 C 开' + (riftFused ? '融合' : '普通') + '裂缝（' + pips + ' 香）', '#ff9f43');
+          var kbdEl = riftFused ? (incEl.querySelector('kbd.inc-fk') || incEl.querySelector('kbd')) : incEl.querySelector('kbd:not(.inc-fk)');
+          var incDef = defFromLabel(kbdEl ? kbdEl.textContent : '') || KEY.x;
+          var incLabel = (kbdEl ? kbdEl.textContent : 'X').trim().toUpperCase();
+          if (riftFused) { press(incDef); want.add(incDef.code); pendingRelease.push({ def: incDef, at: now + 700 }); }
+          else tap(incDef, 60, now);
+          pbToastOnce('riftUse', 6000, '🌀 已按 ' + incLabel + ' 开' + (riftFused ? '融合' : '普通') + '裂缝（' + pips + ' 香）', '#ff9f43');
         }
       }
     } catch (e) {}
