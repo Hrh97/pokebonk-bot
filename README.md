@@ -32,9 +32,11 @@ PokéBonk 电脑版的挂机刷局辅助：自动走位、收集、抓宝可梦�
 
 不玩桌面客户端、只在浏览器里玩 pokebonk.com？装 [Tampermonkey](https://www.tampermonkey.net/) 扩展后一键安装油猴版：
 
-**[点这里安装 pokebonk-afk 2.7.8](https://cdn.jsdelivr.net/gh/Hrh97/pokebonk-bot@877305f5242745492e7cbc6296feb04661a48801/web-userscript/pokebonk-afk.user.js)**（Tampermonkey 会自动弹出安装页）
+**[点这里安装 pokebonk-afk 2.7.9](https://cdn.jsdelivr.net/gh/Hrh97/pokebonk-bot@89de344ce8700cd22dad4b01c0e87d7f262325b6/web-userscript/pokebonk-afk.user.js)**（Tampermonkey 会自动弹出安装页）
 
 油猴版功能：阻止切屏暂停、后台持续运行、自动 WASD 绕圈打怪、弹窗自动处理、封印挑战自动选；**F8 启停、F9 显隐面板**。v2.6.4 起 F8 停止后会自动恢复游戏音乐（修复后台停止后音频管线被 Chromium 挂起导致音乐不回的问题）。
+
+**v2.7.9 自动选最高难度（2026-12-07）**：自动开局时在难度选择界面（0.11.9 `menus.js` 实证 `.rg-tiers` 里三个 `.rg-tier`，索引 0/1/2=普通/困难/噩梦，`.locked`=未解锁）自动点选最高解锁难度——解锁了困难就选困难、解锁了噩梦就选噩梦。面板开关「自动选最高解锁难度」，随时可关。
 
 **v2.7.8 捕捉修正（2026-12-07）**：`capRate` 实测恒为 0（仅扔球瞬间写入），改用 `capture.state/index` 锁定捕捉目标，与 bot.js 一致。
 
