@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokéBonk 后台挂机助手 (AFK Auto-Player)
 // @namespace    pokebonk-afk
-// @version 2.7.9
+// @version 2.8.0
 // @description  阻止切屏自动暂停、后台持续运行，自动 WASD 绕圈打怪 + 主菜单自动开局 + 弹窗自动处理 + 攒3香按X开融合缝；选卡按 计划>收藏>品质，遗物恒选品质最高；v2.7.6 深度决策 + v2.7.7拾取/捕捉/金币门槛 + v2.7.8捕捉修正 + v2.7.9自动选最高解锁难度；F8 启停，F9 面板显隐。仅在 pokebonk.com 生效。
 // @author       ZCode
 // @match        https://pokebonk.com/*
@@ -22,7 +22,7 @@
  * ============================================================ */
 function PB_AFK_CORE() {
   'use strict';
-  var PB_AFK_VERSION = "2.7.9"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
+  var PB_AFK_VERSION = "2.8.0"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
   if (window.__pbg_run) return;
   window.__pbg_run = true;
 
@@ -64,6 +64,7 @@ function PB_AFK_CORE() {
     bossAt3: true,                              // v2.7.6：区域剩3分钟时优先追守护者(召唤者)点位
     maxRuns: 0,                                 // v2.7.6：刷满N局自动停（0=不限）
     autoDifficulty: true,                       // v2.7.9：自动开局选最高解锁难度（困难/噩梦）
+    bossRush: true,                             // v2.8.0：存档 boss 坐标 forced 召唤/追击（替代失效的 wlabel bossAt3）
     smartPick: true,                            // v2.7.7：精准拾取——读存档pickups.kind按价值排序追（屏幕外也能追）
     smartCatch: true,                           // v2.7.7：智能捕捉——用存档capRate筛选，只追抓得到的怪
     catchCapMin: 25,                            // v2.7.7：最低捕捉率%（低于此值放弃追捕）
@@ -529,6 +530,9 @@ function PB_AFK_CORE() {
         ultCharge: g.ult ? +g.ult.charge : 0,
         formsCharges: g.forms ? +g.forms.charges : 0,
         gold: g.run && g.run.gold != null ? +g.run.gold : 0,
+stageTime: g.run && g.run.stageTime != null ? +g.run.stageTime : null,
+bossSpawned: !!(g.run && g.run.bossSpawned),
+bossItem: (function(){ var it=g.items||[]; for(var q=0;q<it.length;q++){if(it[q].kind==='boss')return {x:+it[q].x,z:+it[q].z,r:+it[q].r||4,used:!!it[q].used};} return null; })(),
         keys: g.run && g.run.keys != null ? +g.run.keys : 0,
         saveAt: +outer.at || 0,
         capture: g.capture ? { state: g.capture.state, index: +g.capture.index, shiny: !!g.capture.shiny } : null,
@@ -1536,7 +1540,7 @@ function PB_AFK_CORE() {
     var phaseMs = springActive ? curPhaseDur : basePhaseMs;
 
     // ---- v2.7.6 深度决策：每 tick 复用 3s 缓存的存档快照 + 实时 HUD ----
-    var deep = { g: null, a: null, flee: false, fleeDir: null, huntDir: null, ultOk: false, formOk: false, hpR: 1, bossOn: false };
+    var deep = { g: null, a: null, flee: false, fleeDir: null, huntDir: null, ultOk: false, formOk: false, hpR: 1, bossOn: false, bossDir: null, bossRush: false };
     try {
       deep.g = readGameSave(now);
       deep.a = analyzeSave(deep.g, now);
@@ -1563,6 +1567,15 @@ function PB_AFK_CORE() {
       // v2.7.7 精准拾取：存档里价值最高的球（屏幕外也能追）；缺钱时 coin 权重已在 analyzeSave 翻倍
       deep.pickDir = (settings.smartPick && deep.g && deep.a.pick && deep.a.pick.d2 > 25)
         ? worldToKeys(deep.g, deep.a.pick.x, deep.a.pick.z, now) : null;
+      // v2.8.0 主动开boss：区域倒计时<=4分钟(读实时 .timer)/最终关 且 boss 未召唤 → 朝存档 boss 坐标走
+      //   存档 stageTime 15s 才写一次、开局读到的是上局残留，故以实时 .timer 为准，stageTime 仅兜底。
+      var ztm = /(\d+):(\d\d)/.exec(hudText('.timer'));
+      var zRemain = ztm ? (+ztm[1] * 60 + +ztm[2]) : 9999;
+      var zStage = deep.g && deep.g.stageTime != null ? deep.g.stageTime : -1;
+      var zFinal = (function(){ try { return /3\s*\/\s*3/.test(hudText('.ht-zone')); } catch(e){ return false; } })();
+      var zTimeUp = (zRemain > 0 && zRemain <= 240) || zStage >= 360;
+      deep.bossRush = !!(settings.bossRush && deep.g && deep.g.bossItem && !deep.g.bossItem.used && !deep.g.bossSpawned && !deep.bossOn && (zTimeUp || zFinal));
+      if (deep.bossRush) deep.bossDir = worldToKeys(deep.g, deep.g.bossItem.x, deep.g.bossItem.z, now);
     } catch (e) {}
 
     var want = new Set();
@@ -1578,6 +1591,12 @@ function PB_AFK_CORE() {
       if (deep.fleeDir.s) want.add(KEY.s.code);
       if (deep.fleeDir.a) want.add(KEY.a.code);
       if (deep.fleeDir.d) want.add(KEY.d.code);
+    } else if (deep.bossRush && deep.bossDir) {
+      // v2.8.0 主动开boss：boss 未召唤+窗口到，朝存档 boss 点位走，到点 E 交互召唤
+      if (deep.bossDir.w) want.add(KEY.w.code);
+      if (deep.bossDir.s) want.add(KEY.s.code);
+      if (deep.bossDir.a) want.add(KEY.a.code);
+      if (deep.bossDir.d) want.add(KEY.d.code);
     } else if (catchMode && catchDir) {
       // 追捕模式：按罗盘方位走向虚弱精灵（覆盖绕圈）；
       // 延续追捕（memory）时沿最后方向走，不停攻击（打残触发虚弱）
@@ -1696,7 +1715,7 @@ function PB_AFK_CORE() {
         interactBackoff = Math.floor(interactBackoff / 2);
         lastBackoffAt = now;
       }
-      var effEvery = catchMode ? 350 : (riftPrompt ? 450 : ((navActive || pinActive) ? 500 : (Math.max(150, num(settings.interactEvery, 1500)) + interactBackoff)));
+      var effEvery = catchMode ? 350 : (riftPrompt ? 450 : ((navActive || pinActive || deep.bossRush) ? 500 : (Math.max(150, num(settings.interactEvery, 1500)) + interactBackoff)));
       if (!catchMode || promptCatch) {
         if (now - lastInteract >= effEvery) {
           lastInteract = now; tap(KEY.e, 60, now); want.add(KEY.e.code);
@@ -2059,7 +2078,8 @@ function PB_AFK_CORE() {
         b.appendChild(checkRow('垃圾卡自动放逐(v2.7.6)', 'autoBanish'));
         b.appendChild(numRow('放逐至少留N次', 'keepBanish', 0, 5, 1));
         b.appendChild(checkRow('主动狩猎闪光/精英(v2.7.6)', 'hunt'));
-        b.appendChild(checkRow('剩3分钟追守护者(v2.7.6)', 'bossAt3'));
+        b.appendChild(checkRow('主动开boss/打boss(v2.8.0)', 'bossRush'));
+b.appendChild(checkRow('剩3分钟追守护者(v2.7.6)', 'bossAt3'));
         b.appendChild(numRow('刷满N局自动停(0不限)', 'maxRuns', 0, 999, 10));
         b.appendChild(checkRow('自动关闭暂停(点继续)', 'autoUnpause'));
         b.appendChild(checkRow('结算后自动再来一次', 'autoRestart'));
