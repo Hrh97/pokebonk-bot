@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokéBonk 后台挂机助手 (AFK Auto-Player)
 // @namespace    pokebonk-afk
-// @version 2.8.3
+// @version 2.8.4
 // @description  阻止切屏自动暂停、后台持续运行，自动 WASD 绕圈打怪 + 主菜单自动开局 + 弹窗自动处理 + 攒3香按X开融合缝；选卡按 计划>收藏>品质，遗物恒选品质最高；v2.7.6 深度决策 + v2.7.7拾取/捕捉/金币门槛 + v2.7.8捕捉修正 + v2.7.9自动选最高解锁难度；F8 启停，F9 面板显隐。仅在 pokebonk.com 生效。
 // @author       ZCode
 // @match        https://pokebonk.com/*
@@ -22,7 +22,7 @@
  * ============================================================ */
 function PB_AFK_CORE() {
   'use strict';
-  var PB_AFK_VERSION = "2.8.3"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
+  var PB_AFK_VERSION = "2.8.4"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
   if (window.__pbg_run) return;
   window.__pbg_run = true;
 
@@ -662,7 +662,9 @@ bossItem: (function(){ var it=g.items||[]; for(var q=0;q<it.length;q++){if(it[q]
   // 到达后 E 交互拾取，标签消失 1s 后恢复绕圈。老虎机/传送门/守护者等排除。
   // 自动寻路点位定义：words = 标签文本匹配词（当前语言），fn = 结构匹配（class 等）。
   // 官方中文名实证自 zh 语言包：供品(祭坛祝福)/免费(宝箱·精灵球)/商店(喵喵)/挑战/圣地/捣蛋/
-  // 百变怪/磁力(磁铁)/卡比兽/树果/引梦貘人。老虎机(₽)/彼岸(传送门)/守护者/诅咒类排除。
+  // 百变怪/磁力(磁铁)/卡比兽/树果/引梦貘人/传送门(boss打完后推进下一关)。老虎机(₽)/守护者/诅咒类排除。
+  // v2.8.4：传送门此前故意排除，现纳入——boss 打完（bossItem.used/bossSpawned）后传送门才出现，
+  //   朝传送门 .wlabel 走到点 E 交互进入下一区域，实现"打boss→推进下一关"闭环。
   var NAV_DEFS = [
     { key: 'altar', name: '祭坛祝福', words: ['祭坛'], fn: function (el) { return el.classList.contains('charge'); } },
     { key: 'freechest', name: '免费宝箱·精灵球', words: ['免费', 'gratis'] },
@@ -675,7 +677,8 @@ bossItem: (function(){ var it=g.items||[]; for(var q=0;q<it.length;q++){if(it[q]
     { key: 'snorlax', name: '卡比兽', words: ['卡比兽', 'snorlax'] },
     { key: 'berry', name: '树果', words: ['树果', 'bayas', 'berry'] },
     { key: 'hypno', name: '引梦貘人', words: ['引梦', 'hypno'] },
-    { key: 'egg', name: '宝可梦蛋', words: ['宝可梦蛋', '宠物蛋', 'egg'] }
+    { key: 'egg', name: '宝可梦蛋', words: ['宝可梦蛋', '宠物蛋', 'egg'] },
+    { key: 'portal', name: '传送门(推进下一关)', words: ['传送门', 'portal', '彼岸'] }
   ];
   var NAV_DEFS_BY_KEY = {};
   NAV_DEFS.forEach(function (d) { NAV_DEFS_BY_KEY[d.key] = d; });
@@ -1606,7 +1609,10 @@ bossItem: (function(){ var it=g.items||[]; for(var q=0;q<it.length;q++){if(it[q]
       var zStage = deep.g && deep.g.stageTime != null ? deep.g.stageTime : -1;
       var zFinal = (function(){ try { return /3\s*\/\s*3/.test(hudText('.ht-zone')); } catch(e){ return false; } })();
       var zTimeUp = (zRemain > 0 && zRemain <= 240) || zStage >= 360;
-      deep.bossRush = !!(settings.bossRush && deep.saveFresh && deep.g.bossItem && !deep.g.bossItem.used && !deep.g.bossSpawned && !deep.bossOn && (zTimeUp || zFinal));
+      // v2.8.4 修复：boss 坐标是关卡固定点位（不随时间移动），不依赖存档时间戳新鲜度。
+      //   存档 15s 才写一次、挂机时常陈旧，用 saveFresh 一刀切会把 bossRush 整个 gate 死。
+      //   改用 bossItem.used / bossSpawned 状态判定"boss 是否已召唤/已打"——这才是 boss 坐标的真正有效期。
+      deep.bossRush = !!(settings.bossRush && deep.g.bossItem && !deep.g.bossItem.used && !deep.g.bossSpawned && !deep.bossOn && (zTimeUp || zFinal));
       if (deep.bossRush) deep.bossDir = worldToKeys(deep.g, deep.g.bossItem.x, deep.g.bossItem.z, now);
     } catch (e) {}
 
