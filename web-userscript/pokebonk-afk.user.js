@@ -1611,8 +1611,9 @@ bossItem: (function(){ var it=g.items||[]; for(var q=0;q<it.length;q++){if(it[q]
       var zTimeUp = (zRemain > 0 && zRemain <= 240) || zStage >= 360;
       // v2.8.4 修复：boss 坐标是关卡固定点位（不随时间移动），不依赖存档时间戳新鲜度。
       //   存档 15s 才写一次、挂机时常陈旧，用 saveFresh 一刀切会把 bossRush 整个 gate 死。
-      //   改用 bossItem.used / bossSpawned 状态判定"boss 是否已召唤/已打"——这才是 boss 坐标的真正有效期。
-      deep.bossRush = !!(settings.bossRush && deep.g.bossItem && !deep.g.bossItem.used && !deep.g.bossSpawned && !deep.bossOn && (zTimeUp || zFinal));
+      //   改用 bossItem.used 判定"boss 是否已打"。boss 在场(bossOn)时无条件去打；
+      //   boss 不在场时到时间窗口(zTimeUp/zFinal)才去召唤——覆盖"打boss"和"开boss"两种场景。
+      deep.bossRush = !!(settings.bossRush && deep.g.bossItem && !deep.g.bossItem.used && (deep.bossOn || zTimeUp || zFinal));
       if (deep.bossRush) deep.bossDir = worldToKeys(deep.g, deep.g.bossItem.x, deep.g.bossItem.z, now);
     } catch (e) {}
 
