@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokéBonk 后台挂机助手 (AFK Auto-Player)
 // @namespace    pokebonk-afk
-// @version 2.8.4
+// @version 2.8.5
 // @description  阻止切屏自动暂停、后台持续运行，自动 WASD 绕圈打怪 + 主菜单自动开局 + 弹窗自动处理 + 攒3香按X开融合缝；选卡按 计划>收藏>品质，遗物恒选品质最高；v2.7.6 深度决策 + v2.7.7拾取/捕捉/金币门槛 + v2.7.8捕捉修正 + v2.7.9自动选最高解锁难度；F8 启停，F9 面板显隐。仅在 pokebonk.com 生效。
 // @author       ZCode
 // @match        https://pokebonk.com/*
@@ -22,7 +22,7 @@
  * ============================================================ */
 function PB_AFK_CORE() {
   'use strict';
-  var PB_AFK_VERSION = "2.8.4"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
+  var PB_AFK_VERSION = "2.8.5"; // 与油猴 @version / 扩展 manifest 同步（build.js 校验）
   if (window.__pbg_run) return;
   window.__pbg_run = true;
 
@@ -797,8 +797,10 @@ bossItem: (function(){ var it=g.items||[]; for(var q=0;q<it.length;q++){if(it[q]
     return null;
   }
 
-  // 结算界面（死亡/胜利）的"再来一次"按钮：modal 里的绿色大按钮
-  var RESTART_WORDS = ['otra vez', '再来一次', '再來一次', 'again', 'retry', 'restart', 'nochmal'];
+  // 结算界面（死亡/胜利/圣地打完）的重开按钮：modal 里的绿色大按钮。
+  // v2.8.5：圣地打完后的结算按钮是"结束对局"(Termina la partida)，原列表没覆盖 → 卡在结算界面不点。
+  //   补"结束对局"及西班牙语变体，覆盖圣地打完 → 下一局的闭环。
+  var RESTART_WORDS = ['otra vez', '再来一次', '再來一次', 'again', 'retry', 'restart', 'nochmal', '结束对局', 'termina la partida', 'finalizar partida'];
   function findRestartButton() {
     var list;
     try { list = document.querySelectorAll('.modal button.btn.green'); } catch (e) { return null; }
